@@ -8,9 +8,11 @@ from pathlib import Path
 import argparse
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'Model'))
+import jackpot
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--frames', nargs='+', type=int, default=[])
-parser.add_argument('--all', action='store_true')
 parser.add_argument('--samples', type=int, default=32)
 parser.add_argument('--save', action='store_true')
 args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
@@ -179,7 +181,7 @@ shell = loft('Soft corner shell + recessed liner',[
 
 # Height and remaining liner brightness under each rack, bottom to top.
 # The overhead lamp washes out the upper gaps most at the app's display size.
-shelf_levels = ((.757, .965), (1.152, .85), (1.558, .75))
+shelf_levels = ((.757, .965), (1.004, .85), (1.714, .75))
 
 def shade_liner():
     # Soft shadows on the walls seen through the wires. Keep them in cabinet
@@ -291,7 +293,9 @@ light('Bounce card',(.7,-4.8,2.35),(0,0,1),108,4,(1,.86,.90))
 # A soft pool of light on the liner, just above the upper wire shelf.
 ceiling_light = light('Inside • warm glow',(.204,.288,1.911),(.204,.416,1.742),.39,.064,(1,.89,.805))
 ceiling_light.data.spread = radians(60)
-light('Inside • fill',(-.24,-.52,1.20),(.01,.3,1.02),2.62,.75,(1,.89,.83))
+light('Inside • fill',(-.24,-.72,1.20),(.01,.3,1.02),1.22,.75,(1,.89,.83))
+base = shelf_levels[1][0] + .011
+jackpot.build(scene, base, collection, surface, place, bevel, box, cylinder, oval, light)
 camera = bpy.data.objects.new('Product • telephoto',bpy.data.cameras.new('Fridge lens'))
 studio.objects.link(camera)
 camera.data.type='PERSP'
@@ -301,7 +305,7 @@ center = Vector((.076*cos(yaw),-.076*sin(yaw),1.067))
 camera.location=center + Vector((-sin(yaw)*cos(tilt),-cos(yaw)*cos(tilt),sin(tilt)))*29.58
 point_at(camera,center)
 scene.camera = camera
-scene.frame_start,scene.frame_end = 1,73
+scene.frame_start,scene.frame_end = 1,245
 for frame,angle in [(1,0),(28,40.5),(73,108)]:
     pivot.rotation_euler.z=radians(angle)
     pivot.keyframe_insert(data_path='rotation_euler',index=2,frame=frame)
@@ -313,19 +317,46 @@ for layer in pivot.animation_data.action.layers:
                 for key in curve.keyframe_points:
                     key.interpolation='LINEAR'
 
-scene.frame_set(28)
+# Sweep from the original cart pose to the middle shelf while opening the door.
+camera.data.sensor_fit = 'HORIZONTAL'
+for i in range(46):
+    t = i / 45
+    # Ease the orbit to a stop one frame before the lens finishes its push.
+    # This aligns the last camera plate with the live drum windows.
+    u = max(0, min(1, (i - 35) / 9))
+    travel = min(1, (i + u*u*(1 + 11*(1-u))) / 45)
+    distance = 29.58 * (3.04 / 29.58) ** travel
+    framing = 29.58 * 36 / 239
+    width = framing * (1.20 / framing) ** t
+    target = center.lerp(Vector((0, jackpot.REEL_FRONT, base + jackpot.PAYLINE + .031)), travel)
+    a, b = yaw * (1-travel), tilt * (1-travel)
+    camera.location = target + Vector((-sin(a)*cos(b), -cos(a)*cos(b), sin(b))) * distance
+    point_at(camera, target)
+    camera.data.lens = 36 * distance / width
+    camera.keyframe_insert(data_path='location', frame=i+28)
+    camera.keyframe_insert(data_path='rotation_euler', frame=i+28)
+    camera.data.keyframe_insert(data_path='lens', frame=i+28)
+for key, label in zip(jackpot.STOP_FRAMES, ['First tin', 'Second tin', 'Jackpot!']):
+    scene.timeline_markers.new(label, frame=key)
+scene.timeline_markers.new('Pull', frame=85)
+scene.frame_set(73)
+bpy.ops.object.select_all(action='DESELECT')
+machine = scene.objects['JACKPOT  •  move machine']
+machine.select_set(True)
+bpy.context.view_layer.objects.active = machine
 for area in bpy.context.screen.areas:
     if area.type=='VIEW_3D':
         area.spaces.active.region_3d.view_perspective = 'CAMERA'
         area.spaces.active.overlay.show_overlays=False
-        area.spaces.active.shading.color_type='MATERIAL'
+        area.spaces.active.region_3d.view_camera_zoom = 14
+        area.spaces.active.shading.color_type='TEXTURE'
 bpy.context.preferences.filepaths.save_version=0
-scene.render.filepath='//../OzonFresh/Fridge/'
+scene.render.filepath='//../.work/renders/fridge'
 if args.save:
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'Model/FreshFridge.blend'),compress=True)
-output = root/('OzonFresh/Fridge' if args.all else '.work/renders')
+output = root/'.work/renders'
 output.mkdir(exist_ok=True,parents=True)
-for frame in (range(1,74) if args.all else args.frames):
+for frame in args.frames:
     scene.frame_set(frame)
-    scene.render.filepath=str(output/('door%02d.png'%(frame-1)))
+    scene.render.filepath=str(output/f'preview{frame:03d}.png')
     bpy.ops.render.render(write_still=True)

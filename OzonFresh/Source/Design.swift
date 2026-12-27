@@ -52,6 +52,7 @@ extension Glyph {
 // whole viewport to fade only the elements that actually pass under the address.
 enum CartSpace {
     static let viewport = "cartViewport"
+    static let screen = "cartScreen"
 }
 
 struct SectionHeading: View {

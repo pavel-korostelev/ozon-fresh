@@ -1,57 +1,27 @@
 import SwiftUI
 
-/// Zero-based renders of Blender keyframes 1, 28 (the reference) and 73.
-private enum DoorPosition: Int {
-    case closed = 0
-    case ajar = 27
-    case open = 72
-
-    var status: String {
-        switch self {
-        case .closed: "Закрыт"
-        case .ajar: "Приоткрыт"
-        case .open: "Открыт"
-        }
-    }
-
-    var transition: (target: Self, duration: Double, hint: String) {
-        switch self {
-        case .closed: (.ajar, 0.47, "Приоткрыть дверцу")
-        case .ajar: (.open, 0.61, "Открыть дверцу полностью")
-        case .open: (.closed, 0.83, "Закрыть дверцу")
-        }
-    }
-}
-
-/// The angles in Blender are uniformly spaced, so SwiftUI can reverse the hinge
-/// from any visible frame, including partway through an opening animation.
-private struct DoorFrame: View, Animatable {
-    var index: Double
-    nonisolated var animatableData: Double {
-        get { index }
-        set { index = newValue }
-    }
+struct FridgeButton: View {
+    @Binding var origin: CGPoint?
 
     var body: some View {
-        let number = max(0, min(DoorPosition.open.rawValue, Int(index.rounded())))
-        let name = String(format: "Fridge/door%02d.png", number)
-        ZStack {
-            Ellipse()
-                .fill(.black.opacity(0.55))
-                .frame(width: 107, height: 14)
-                .blur(radius: 5)
-                .offset(x: 17, y: 50)
-            Ellipse()
-                .fill(.black.opacity(0.6))
-                .frame(width: 82, height: 7)
-                .blur(radius: 2.2)
-                .offset(x: 2, y: 53)
-            Image(uiImage: BundleArt.image(name))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 230, height: 156)
-                .transaction { $0.animation = nil }
+        GeometryReader { geometry in
+            Button {
+                let box = geometry.frame(in: .named(CartSpace.screen))
+                origin = CGPoint(x: box.midX, y: box.midY + 1.5)
+            } label: {
+                FridgePose(index: 0, height: 138)
+                    .offset(y: 1.5)
+                    .frame(width: 200, height: 156)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(FridgeButtonStyle())
+            .opacity(origin == nil ? 1 : 0)
+            .accessibilityIdentifier("fridge")
+            .accessibilityLabel("Холодильник")
+            .accessibilityValue("Приоткрыт")
+            .accessibilityHint("Открыть дверцу и приблизить игровой автомат")
         }
+        .frame(width: 200, height: 156)
     }
 }
 
@@ -62,37 +32,125 @@ private struct FridgeButtonStyle: ButtonStyle {
     }
 }
 
-struct FridgeButton: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var position = DoorPosition.closed
-    @State private var isMoving = false
+private struct FridgePose: View {
+    let index: Int
+    let height: CGFloat
 
-    private var doorStatus: String {
-        guard isMoving else { return position.status }
-        return position == .closed ? "Закрывается" : "Открывается"
+    var body: some View {
+        let path = String(format: "Fridge/camera%02d", index) + (index < 15 ? ".png" : ".jpg")
+        let picture = BundleArt.image(path)
+        let scale = height / 138
+        ZStack {
+            if index < 15 {
+                ZStack {
+                    Ellipse()
+                        .fill(.black.opacity(0.55))
+                        .frame(width: 107, height: 14)
+                        .blur(radius: 5)
+                        .offset(x: 17, y: 50)
+                    Ellipse()
+                        .fill(.black.opacity(0.6))
+                        .frame(width: 82, height: 7)
+                        .blur(radius: 2.2)
+                        .offset(x: 2, y: 53)
+                }
+                .scaleEffect(scale)
+                .opacity(1 - Double(index) / 15)
+            }
+            Image(uiImage: picture)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: height * picture.size.width / picture.size.height, height: height)
+        }
+        .transaction { $0.animation = nil }
+    }
+}
+
+/// The camera travels from the tapped object, even when the cart is partly scrolled.
+/// Its vertical field stays constant across the 45 Blender poses.
+private struct FridgeCamera: View, Animatable {
+    let origin: CGPoint
+    var progress: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
     }
 
     var body: some View {
-        Button {
-            let step = position.transition
-            let motion = Animation.timingCurve(0.32, 0, 0.24, 1, duration: step.duration)
-            isMoving = !reduceMotion
-            withAnimation(reduceMotion ? nil : motion, completionCriteria: .removed) {
-                position = step.target
-            } completion: {
-                if position == step.target { isMoving = false }
+        GeometryReader { proxy in
+            let p = max(0, min(1, progress))
+            let size = proxy.size
+            let height = 138 * pow(size.width * 2.5 / 138, p)
+            let index = min(44, Int((p * 45).rounded()))
+            ZStack {
+                Fresh.panel.opacity(min(1, p * 3.4))
+                FridgePose(index: index, height: height)
+                    .position(x: origin.x + (size.width * 0.5 - origin.x) * p,
+                              y: origin.y + (size.height * 0.48 - origin.y) * p)
+                FridgeShade().opacity(max(0, (p - 0.5) * 2))
             }
-        } label: {
-            DoorFrame(index: Double(position.rawValue))
-                .offset(y: 1.5)
-                .frame(width: 200, height: 156)
-                .contentShape(Rectangle())
+            .clipped()
         }
-        .buttonStyle(FridgeButtonStyle())
-        .accessibilityIdentifier("fridge")
-        .accessibilityLabel("Холодильник")
-        .accessibilityValue(doorStatus)
-        .accessibilityHint(position.transition.hint)
-        .sensoryFeedback(.impact(weight: .light), trigger: position)
+        .accessibilityHidden(true)
+    }
+}
+
+struct FridgeShade: View {
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: Fresh.panel, location: 0),
+            .init(color: Fresh.panel.opacity(0.90), location: 0.105),
+            .init(color: Fresh.panel.opacity(0.14), location: 0.263),
+            .init(color: .clear, location: 0.335),
+            .init(color: .clear, location: 0.62),
+            .init(color: Fresh.panel.opacity(0.52), location: 0.74),
+            .init(color: Fresh.panel.opacity(0.93), location: 0.89),
+            .init(color: Fresh.panel, location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+        .allowsHitTesting(false)
+    }
+}
+
+struct FridgeGame: View {
+    let origin: CGPoint
+    let safeArea: EdgeInsets
+    let dismiss: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var near = false
+    @State private var playing = false
+
+    var body: some View {
+        ZStack {
+            FridgeCamera(origin: origin, progress: near ? 1 : 0)
+            if playing {
+                JackpotView(safeArea: safeArea, close: close)
+                    .zIndex(1) // Keep the outgoing face above the opaque camera plate.
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+            }
+        }
+        .onAppear {
+            let flight = Animation.timingCurve(0.27, 0, 0.24, 1, duration: 0.94)
+            withAnimation(reduceMotion ? nil : flight, completionCriteria: .removed) {
+                near = true
+            } completion: {
+                playing = true
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: near)
+    }
+
+    private func close() {
+        // Fade the winning row back into the printed camera plate before moving.
+        guard playing else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15), completionCriteria: .removed) {
+            playing = false
+        } completion: {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.72), completionCriteria: .removed) {
+                near = false
+            } completion: {
+                dismiss()
+            }
+        }
     }
 }

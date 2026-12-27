@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CartScreen: View {
     let topInset: CGFloat
+    @Binding var fridgeOrigin: CGPoint?
     @State private var scrolled = false
 
     var body: some View {
@@ -39,7 +40,7 @@ struct CartScreen: View {
 
     private var emptyCart: some View {
         VStack(spacing: 0) {
-            FridgeButton()
+            FridgeButton(origin: $fridgeOrigin)
                 .padding(.top, 13)
             Text("Здесь пока пусто")
                 .font(Fresh.type(24, weight: 700))

@@ -17,32 +17,81 @@ final class FridgeTests: XCTestCase {
         add(file)
     }
 
-    private func tap(_ fridge: XCUIElement, expecting value: String) {
+    private func open(_ app: XCUIApplication) {
+        let fridge = app.buttons["fridge"]
+        XCTAssertEqual(fridge.value as? String, "Приоткрыт")
         fridge.tap()
-        let state = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: fridge)
-        XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: 4), .completed)
+        let button = app.buttons["pullLever"]
+        // The button enters the accessibility tree before its fade-in finishes.
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(button.label, "Дёрнуть рычаг")
+        XCTAssertFalse(fridge.exists)
+        XCTAssertEqual(app.images["slotMachine"].value as? String, "Вишня, лимон, морковь")
     }
 
-    func testDoorCycle() {
+    private func waitForJackpot(_ app: XCUIApplication) {
+        let result = app.images["slotMachine"]
+        let predicate = NSPredicate(format: "value == %@", "Джекпот! Три банки красной икры")
+        let state = XCTNSPredicateExpectation(predicate: predicate, object: result)
+        XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: 6), .completed)
+        XCTAssertTrue(app.buttons["pullLever"].isEnabled)
+    }
+
+    private func close(_ app: XCUIApplication) {
+        app.buttons["closeFridge"].tap()
+        XCTAssertTrue(app.buttons["fridge"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["pullLever"].exists)
+        XCTAssertEqual(app.buttons["fridge"].value as? String, "Приоткрыт")
+    }
+
+    func testCaviarJackpot() async throws {
         let app = launch()
-        let fridge = app.buttons["fridge"]
-        XCTAssertEqual(app.buttons.count, 1)
-        XCTAssertTrue(fridge.isHittable)
-        XCTAssertEqual(fridge.value as? String, "Закрыт")
         capture("01-Cart")
-        tap(fridge, expecting: "Приоткрыт")
-        capture("02-Ajar")
-        tap(fridge, expecting: "Открыт")
-        capture("03-Open")
-        tap(fridge, expecting: "Закрыт")
-        capture("04-Closed")
-        tap(fridge, expecting: "Приоткрыт")
+        open(app)
+        capture("02-Open")
+        app.buttons["pullLever"].tap()
+        XCTAssertFalse(app.buttons["pullLever"].isEnabled)
+        XCTAssertFalse(app.buttons["sideLever"].isEnabled)
+        try await Task.sleep(for: .milliseconds(410))
+        capture("03-Spin")
+        waitForJackpot(app)
+        capture("04-Jackpot")
+        app.buttons["sideLever"].tap()
+        XCTAssertFalse(app.buttons["pullLever"].isEnabled)
+        waitForJackpot(app)
+        capture("05-Replay")
+        close(app)
+        capture("06-Returned")
+    }
+
+    func testJackpotRemainsAfterConfetti() async throws {
+        let app = launch()
+        open(app)
+        try await Task.sleep(for: .milliseconds(920))
+        app.buttons["pullLever"].tap()
+        // The effect ends after 4.65 seconds. The winning row must still be
+        // displayed when the animation clock has stopped.
+        try await Task.sleep(for: .seconds(5))
+        XCTAssertEqual(app.images["slotMachine"].value as? String, "Джекпот! Три банки красной икры")
+        XCTAssertTrue(app.buttons["pullLever"].isEnabled)
+        capture("07-Settled")
+        close(app)
+    }
+
+    func testClosingDuringSpinCancelsTheRound() {
+        let app = launch()
+        open(app)
+        app.buttons["pullLever"].tap()
+        close(app)
+        open(app)
+        XCTAssertTrue(app.buttons["pullLever"].isEnabled)
+        XCTAssertEqual(app.images["slotMachine"].value as? String, "Вишня, лимон, морковь")
+        close(app)
     }
 
     func testScrollingPreservesDoorPosition() {
         let app = launch()
         let fridge = app.buttons["fridge"]
-        tap(fridge, expecting: "Приоткрыт")
         let initialY = fridge.frame.minY
         let start = fridge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = start.withOffset(CGVector(dx: 0, dy: 124))
@@ -53,10 +102,16 @@ final class FridgeTests: XCTestCase {
         let scroll = app.scrollViews["cartScroll"]
         scroll.swipeUp()
         XCTAssertFalse(fridge.isHittable)
-        capture("05-Scrolled")
+        capture("08-Scrolled")
         scroll.swipeDown()
         XCTAssertTrue(fridge.isHittable)
         XCTAssertEqual(fridge.value as? String, "Приоткрыт")
-        tap(fridge, expecting: "Открыт")
+        let finish = start.withOffset(CGVector(dx: 0, dy: -48))
+        start.press(forDuration: 0.1, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.35)
+        let partialY = fridge.frame.minY
+        XCTAssertLessThan(partialY, initialY - 10)
+        open(app)
+        close(app)
+        XCTAssertEqual(fridge.frame.minY, partialY, accuracy: 2)
     }
 }
