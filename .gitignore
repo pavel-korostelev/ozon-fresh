@@ -1,0 +1,9 @@
+.DS_Store
+.work/
+/OzonFresh.zip
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.blend[0-9]
+*.xcresult/
+*.xcarchive/
