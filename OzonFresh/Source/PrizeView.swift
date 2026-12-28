@@ -3,6 +3,7 @@ import SwiftUI
 /// Camera-space positions from the Blender scene, sampled once at export.
 struct SlotProjection: Decodable {
     let bulbs: [CGPoint]
+    let thumbnailBulbs: [CGPoint?] // Same indices, nil behind the door.
     let flight: [Pose]
 
     struct Pose: Decodable {

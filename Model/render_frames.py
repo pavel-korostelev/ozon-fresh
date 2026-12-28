@@ -68,19 +68,23 @@ def save_jpeg(filename, pixels, quality):
     assert buf.write(str(filename)), buf.geterror()
 
 
+def camera_pose(i):
+    assert 0 <= i < 45
+    scene.frame_set(28 + i)
+    t = i / 45
+    # Keep the same physical height throughout. SwiftUI interpolates scale
+    # and position between these poses, including on 120 Hz displays.
+    start = 29.58 * 36 / 239
+    width = min(start, FOCUS_WIDTH * (465 * 2.5 / 138) ** (1 - t))
+    height = max(414, round(312 * (402 * 2.5 / 138) ** t))
+    render.resolution_y = min(height, 1760)
+    render.resolution_x = round(render.resolution_y * width / (FOCUS_WIDTH * 2.5))
+    scene.camera.data.sensor_width = 36 * width / (start * (1.20 / start) ** t)
+
+
 def camera_move():
     for i in args.steps:
-        assert 0 <= i < 45
-        scene.frame_set(28 + i)
-        t = i / 45
-        # Keep the same physical height throughout. SwiftUI interpolates scale
-        # and position between these poses, including on 120 Hz displays.
-        start = 29.58 * 36 / 239
-        width = min(start, FOCUS_WIDTH * (465 * 2.5 / 138) ** (1 - t))
-        height = max(414, round(312 * (402 * 2.5 / 138) ** t))
-        render.resolution_y = min(height, 1760)
-        render.resolution_x = round(render.resolution_y * width / (FOCUS_WIDTH * 2.5))
-        scene.camera.data.sensor_width = 36 * width / (start * (1.20 / start) ** t)
+        camera_pose(i)
         name = f'camera{i:02d}'
         if i < 15:
             shoot(output / (name + '.png'), 48 if i == 0 else 16)
@@ -159,7 +163,20 @@ def lever():
 
 def project(point):
     pos = world_to_camera_view(scene, scene.camera, point)
-    return [round(1200*pos.x, 3), round(3000*(1-pos.y), 3)]
+    return [round(render.resolution_x*pos.x, 3), round(render.resolution_y*(1-pos.y), 3)]
+
+
+def thumbnail_bulbs(bulbs):
+    # Keep the same chase order, skipping bulbs hidden by the partly open door.
+    camera_pose(0)
+    graph = bpy.context.evaluated_depsgraph_get()
+    eye = scene.camera.matrix_world.translation
+    points = []
+    for bulb in bulbs:
+        center = bulb.matrix_world.translation
+        hit = scene.ray_cast(graph, eye, center - eye)[4]
+        points.append(project(center) if hit == bulb else None)
+    return points
 
 
 def motion():
@@ -167,10 +184,12 @@ def motion():
     # slight change of apparent size as the bead travels away from the viewer.
     render.use_border = render.use_crop_to_border = False
     scene.frame_set(73)
-    bulbs = sorted((ob for ob in machine if ob.name.startswith(('Bulb • amber','Bulb • pearl'))),
-                   key=lambda ob: ob.name)
+    bulbs = [ob for ob in machine if ob.name.startswith(('Bulb • amber','Bulb • pearl'))]
+    def angle(ob):
+        x, y = project(ob.matrix_world.translation)
+        return atan2(y-1500, x-530)
+    bulbs.sort(key=angle)
     lights = [project(ob.matrix_world.translation) for ob in bulbs]
-    lights.sort(key=lambda p: atan2(p[1]-1500, p[0]-530))
     flight = []
     for frame in range(246, 305):
         scene.frame_set(frame)
@@ -179,13 +198,14 @@ def motion():
         x, y = project(p)
         flight.append(dict(x=x, y=y, width=round(roe.dimensions.x*factor,3),
                            height=round(roe.dimensions.z*factor,3)))
-    (output / 'motion.json').write_text(json.dumps(dict(bulbs=lights, flight=flight), indent=1) + '\n')
     # Centre a transparent high resolution crop on the final resting position.
     show(prize)
     cx, cy = flight[-1]['x'], flight[-1]['y']
     crop(round(cx)-48, round(cy)-48, 96, 96)
     render.resolution_x, render.resolution_y = 3600, 9000
     shoot(output / 'roe.png', 48)
+    data = dict(bulbs=lights, thumbnailBulbs=thumbnail_bulbs(bulbs), flight=flight)
+    (output / 'motion.json').write_text(json.dumps(data, indent=1) + '\n')
 
 
 if args.part in ('camera', 'all'):

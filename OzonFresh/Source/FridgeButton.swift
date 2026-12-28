@@ -2,6 +2,14 @@ import SwiftUI
 
 struct FridgeButton: View {
     @Binding var origin: CGPoint?
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
+    @State private var visible = false
+
+    private var blinking: Bool {
+        visible && origin == nil && scenePhase == .active && !reduceMotion && !dimFlashes
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -9,7 +17,7 @@ struct FridgeButton: View {
                 let box = geometry.frame(in: .named(CartSpace.screen))
                 origin = CGPoint(x: box.midX, y: box.midY + 1.5)
             } label: {
-                FridgePose(index: 0, height: 138)
+                FridgePose(index: 0, height: 138, blinking: blinking)
                     .offset(y: 1.5)
                     .frame(width: 200, height: 156)
                     .contentShape(Rectangle())
@@ -22,6 +30,7 @@ struct FridgeButton: View {
             .accessibilityHint("Открыть дверцу и приблизить игровой автомат")
         }
         .frame(width: 200, height: 156)
+        .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
     }
 }
 
@@ -35,6 +44,7 @@ private struct FridgeButtonStyle: ButtonStyle {
 private struct FridgePose: View {
     let index: Int
     let height: CGFloat
+    var blinking = false
 
     var body: some View {
         let path = String(format: "Fridge/camera%02d", index) + (index < 15 ? ".png" : ".jpg")
@@ -61,8 +71,41 @@ private struct FridgePose: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: height * picture.size.width / picture.size.height, height: height)
+                .overlay {
+                    if blinking { ThumbnailBulbs(sourceSize: picture.size) }
+                }
         }
         .transaction { $0.animation = nil }
+    }
+}
+
+/// Only this overlay redraws on each step. The tiny bulbs are already bright
+/// in camera00, so tint the unlit ones to keep the chase visible at cart size.
+private struct ThumbnailBulbs: View {
+    let sourceSize: CGSize
+
+    var body: some View {
+        let bulbs = SlotProjection.shared.thumbnailBulbs
+        TimelineView(.periodic(from: .now, by: SlotLight.step)) { clock in
+            let time = clock.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                context.scaleBy(x: size.width / sourceSize.width, y: size.height / sourceSize.height)
+                for (i, point) in bulbs.enumerated() {
+                    guard let point else { continue }
+                    let lit = SlotLight.isLit(i, at: time)
+                    let radius: CGFloat = lit ? 8 : 2.6
+                    let colors: [Color] = lit
+                        ? [.white, .yellow.opacity(0.9), .orange.opacity(0.48), .clear]
+                        : [Color(red: 0.71, green: 0.24, blue: 0.02).opacity(0.76), .clear]
+                    let spot = CGRect(x: point.x - radius, y: point.y - radius,
+                                      width: 2 * radius, height: 2 * radius)
+                    context.fill(Path(ellipseIn: spot), with: .radialGradient(
+                        Gradient(colors: colors), center: point, startRadius: 1.6, endRadius: radius))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

@@ -2,6 +2,12 @@ import SwiftUI
 
 enum SlotLight: String {
     case idle = "focus", playing = "spin", prize = "win"
+
+    static let step: TimeInterval = 0.1
+
+    static func isLit(_ bulb: Int, at time: TimeInterval) -> Bool {
+        (bulb + Int(time / step)).isMultiple(of: 3)
+    }
 }
 
 /// Keep the three lighting passes decoded during a round. Image opacity is
@@ -136,7 +142,7 @@ struct SlotFace: View {
             let strength: Double
             switch light {
             case .idle: strength = 0.18 + invitation * (i.isMultiple(of: 2) ? 0.35 : 0.03)
-            case .playing: strength = (i + Int(time * 10)) % 3 == 0 ? 1 : 0.11
+            case .playing: strength = SlotLight.isLit(i, at: time) ? 1 : 0.11
             case .prize: strength = 0.87 + 0.13 * cos(time * 15)
             }
             let center = CGPoint(x: point.x, y: point.y - 960)
