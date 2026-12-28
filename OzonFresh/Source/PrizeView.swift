@@ -33,6 +33,7 @@ struct SlotProjection: Decodable {
 
 /// One pearl, drawn in front of the chute and then *behind* the front rail.
 struct PrizeView: View {
+    let sprite: Image
     let time: Double
 
     var body: some View {
@@ -40,7 +41,6 @@ struct PrizeView: View {
         let rig = SlotProjection.shared
         let bead = rig.at(frame)
         let final = rig.flight[rig.flight.count - 1]
-        let sprite = Image(uiImage: BundleArt.image("Fridge/roe.png"))
         Canvas { context, size in
             context.scaleBy(x: size.width / 1200, y: size.width / 1200)
             let proximity = max(0, min(1, 1 - (final.y - bead.y) / 126))

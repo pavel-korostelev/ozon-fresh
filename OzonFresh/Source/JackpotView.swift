@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct JackpotView: View {
+    let session: SlotSession
+    let active: Bool
     let safeArea: EdgeInsets
     let close: () -> Void
 
@@ -31,7 +33,7 @@ struct JackpotView: View {
             let w = size.width
             let center = CGPoint(x: w / 2, y: size.height * FridgeShade.focus)
             ZStack {
-                LightingPass(light: light, cabinet: false)
+                LightingPass(light: light, cabinet: false, session: session)
                     .frame(width: w, height: w * 2.5)
                     .position(center)
                     .accessibilityElement(children: .ignore)
@@ -45,11 +47,12 @@ struct JackpotView: View {
                     let time = motion?.elapsed(clock.date) ?? (delivered ? SlotSpin.finish : 0)
                     let kick = motion?.recoil(time) ?? .zero
                     ZStack {
-                        SlotFace(spin: motion, time: time, light: light, invitation: invitation(at: clock.date))
+                        SlotFace(spin: motion, time: time, light: light, invitation: invitation(at: clock.date),
+                                 session: session)
                             .frame(width: w, height: w * 0.9)
                             .position(x: center.x + kick.width * w / 1200, y: center.y + kick.height * w / 1200)
-                        if delivered || time >= SlotSpin.release {
-                            PrizeView(time: delivered ? SlotSpin.finish : time)
+                        if let art = session.artwork, delivered || time >= SlotSpin.release {
+                            PrizeView(sprite: art.roe, time: delivered ? SlotSpin.finish : time)
                                 .frame(width: w, height: w * 2.5)
                                 .position(center)
                         }
@@ -94,7 +97,8 @@ struct JackpotView: View {
             }
             .clipped()
         }
-        .onAppear {
+        .onChange(of: active, initial: true) { _, visible in
+            guard visible else { return }
             withAnimation(reduced ? nil : .easeOut(duration: 0.15)) { controlsVisible = true }
         }
         .accessibilityAction(.escape, close)
@@ -105,16 +109,17 @@ struct JackpotView: View {
         }
         .sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: delivered) { _, new in new && !reduced }
         .task(id: spin) {
+            if let spin { try? await play(spin) }
+        }
+        .task(id: active) {
+            guard active && !reduced else { return }
             do {
-                if let spin {
-                    try await play(spin)
-                } else if !reduced && !delivered {
-                    try await Task.sleep(for: .milliseconds(350))
-                    nudge = .now
-                    try await Task.sleep(for: .milliseconds(720))
-                    nudge = nil
-                }
-            } catch { /* Closing or restarting cancels this round. */ }
+                try await Task.sleep(for: .milliseconds(350))
+                guard spin == nil else { return }
+                nudge = .now
+                try await Task.sleep(for: .milliseconds(720))
+                nudge = nil
+            } catch { /* Closing cancels the invitation. */ }
         }
     }
 
@@ -125,6 +130,12 @@ struct JackpotView: View {
     }
 
     private func play(_ round: SlotSpin) async throws {
+        // The warm lighting is only needed when the last drum stops.
+        if session.prize == nil {
+            let prepared = await SlotArtwork.preparePrize()
+            try Task.checkCancellation()
+            session.prize = prepared
+        }
         func wait(until time: Double) async throws {
             try await Task.sleep(for: .seconds(max(0, time - round.elapsed(.now))))
             try Task.checkCancellation()
@@ -172,7 +183,8 @@ private struct LeverButtonStyle: ButtonStyle {
 }
 
 #Preview("Икорск") {
-    JackpotView(safeArea: .init(top: 62, leading: 0, bottom: 34, trailing: 0), close: {})
+    JackpotView(session: SlotSession(artwork: SlotArtwork()), active: true,
+                safeArea: .init(top: 62, leading: 0, bottom: 34, trailing: 0), close: {})
         .preferredColorScheme(.dark)
         .ignoresSafeArea()
 }

@@ -110,6 +110,27 @@ final class FridgeTests: XCTestCase {
         close(app)
     }
 
+    func testReopeningAfterImmediateExitAndAfterPayout() async throws {
+        let app = launch()
+        // On the first visit, leave as soon as the close button responds,
+        // without waiting for the lever or starting a round.
+        app.buttons["fridge"].tap()
+        let exit = app.buttons["closeFridge"]
+        XCTAssertTrue(exit.waitForExistence(timeout: 6))
+        XCTAssertTrue(exit.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        close(app)
+
+        open(app)
+        assertControls(app, enabled: true)
+        app.buttons["pullLever"].tap()
+        try await waitForState(delivered, in: app)
+        close(app)
+
+        open(app)
+        assertControls(app, enabled: true)
+        close(app)
+    }
+
     func testScrollingPreservesDoorPosition() {
         let app = launch()
         let fridge = app.buttons["fridge"]

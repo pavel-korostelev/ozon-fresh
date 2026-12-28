@@ -17,7 +17,7 @@ struct FridgeButton: View {
                 let box = geometry.frame(in: .named(CartSpace.screen))
                 origin = CGPoint(x: box.midX, y: box.midY + 1.5)
             } label: {
-                FridgePose(index: 0, height: 138, blinking: blinking)
+                FridgePose(index: 0, height: 138, picture: BundleArt.image("Fridge/camera00.png"), blinking: blinking)
                     .offset(y: 1.5)
                     .frame(width: 200, height: 156)
                     .contentShape(Rectangle())
@@ -44,11 +44,10 @@ private struct FridgeButtonStyle: ButtonStyle {
 private struct FridgePose: View {
     let index: Int
     let height: CGFloat
+    let picture: UIImage
     var blinking = false
 
     var body: some View {
-        let path = String(format: "Fridge/camera%02d", index) + (index < 15 ? ".png" : ".jpg")
-        let picture = BundleArt.image(path)
         let scale = height / 138
         ZStack {
             if index < 15 {
@@ -113,6 +112,7 @@ private struct ThumbnailBulbs: View {
 /// Its vertical field stays constant across the 45 Blender poses.
 private struct FridgeCamera: View, Animatable {
     let origin: CGPoint
+    let frames: CameraFrames
     var progress: CGFloat
 
     nonisolated var animatableData: CGFloat {
@@ -128,9 +128,12 @@ private struct FridgeCamera: View, Animatable {
             let index = min(44, Int((p * 45).rounded()))
             ZStack {
                 Fresh.panel.opacity(min(1, p * 3.4))
-                FridgePose(index: index, height: height)
+                FridgePose(index: index, height: height, picture: frames.image(index))
                     .position(x: origin.x + (size.width * 0.5 - origin.x) * p,
                               y: origin.y + (size.height * FridgeShade.focus - origin.y) * p)
+                    .onChange(of: index) { previous, current in
+                        frames.prepare(from: current, step: current > previous ? 1 : -1)
+                    }
                 FridgeShade().opacity(max(0, (p - 0.5) * 2))
             }
             .clipped()
@@ -164,18 +167,29 @@ struct FridgeGame: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var near = false
     @State private var playing = false
+    @State private var frames = CameraFrames()
+    @State private var session = SlotSession()
 
     var body: some View {
         ZStack {
-            FridgeCamera(origin: origin, progress: near ? 1 : 0)
-            if playing {
-                JackpotView(safeArea: safeArea, close: close)
-                    .zIndex(1) // Keep the outgoing face above the opaque camera plate.
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+            FridgeCamera(origin: origin, frames: frames, progress: near ? 1 : 0)
+            if session.artwork != nil {
+                JackpotView(session: session, active: playing, safeArea: safeArea, close: close)
+                    .transition(.identity)
+                    .opacity(playing ? 1 : 0)
+                    .allowsHitTesting(playing)
+                    .accessibilityHidden(!playing)
             }
         }
+        .task {
+            let prepared = await SlotArtwork.prepare()
+            guard !Task.isCancelled else { return }
+            session.artwork = prepared
+        }
         .onAppear {
-            let flight = Animation.timingCurve(0.27, 0, 0.24, 1, duration: 0.94)
+            if !reduceMotion { frames.prepare(from: 0, step: 1) }
+            // Spread the 45 poses over the flight instead of racing through the middle.
+            let flight = Animation.timingCurve(0.14, 0, 0.86, 1, duration: 0.94)
             withAnimation(reduceMotion ? nil : flight, completionCriteria: .removed) {
                 near = true
             } completion: {
@@ -191,7 +205,12 @@ struct FridgeGame: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15), completionCriteria: .removed) {
             playing = false
         } completion: {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.72), completionCriteria: .removed) {
+            session.clear()
+            // The final camera pose is still on screen. Prepare the return
+            // frames only after the winning layers have faded away.
+            if !reduceMotion { frames.prepare(from: 44, step: -1) }
+            let flight = Animation.timingCurve(0.10, 0, 0.90, 1, duration: 0.82)
+            withAnimation(reduceMotion ? nil : flight, completionCriteria: .removed) {
                 near = false
             } completion: {
                 dismiss()

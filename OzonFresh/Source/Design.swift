@@ -85,13 +85,18 @@ enum BundleArt {
 
     static func image(_ path: String) -> UIImage {
         if let cached = cache.object(forKey: path as NSString) { return cached }
+        let picture = read(path)
+        cache.setObject(picture, forKey: path as NSString,
+                        cost: Int(picture.size.width * picture.size.height * 4))
+        return picture
+    }
+
+    nonisolated static func read(_ path: String) -> UIImage {
         guard let url = Bundle.main.resourceURL?.appendingPathComponent(path),
               let picture = UIImage(contentsOfFile: url.path) else {
             assertionFailure("Missing bundle asset: \(path)")
             return UIImage()
         }
-        cache.setObject(picture, forKey: path as NSString,
-                        cost: Int(picture.size.width * picture.size.height * 4))
         return picture
     }
 }

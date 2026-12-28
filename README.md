@@ -28,6 +28,7 @@
 | Путь | Содержимое |
 | --- | --- |
 | [FridgeButton.swift](OzonFresh/Source/FridgeButton.swift) | Переход из текущего положения корзины к аппарату и обратно |
+| [FridgeArt.swift](OzonFresh/Source/FridgeArt.swift) | Фоновая подготовка изображений автомата и ближайших кадров камеры |
 | [JackpotView.swift](OzonFresh/Source/JackpotView.swift) · [SlotSpin.swift](OzonFresh/Source/SlotSpin.swift) | Кнопка, повторный запуск, разгон и торможение барабанов |
 | [SlotFace.swift](OzonFresh/Source/SlotFace.swift) · [Confetti.swift](OzonFresh/Source/Confetti.swift) | Барабаны, рычаг, лампочки и конфетти на SwiftUI Canvas |
 | [PrizeView.swift](OzonFresh/Source/PrizeView.swift) | Траектория икринки, перекрытие передним краем полки и тень на масле |
@@ -37,6 +38,10 @@
 | [OzonFresh/Fridge](OzonFresh/Fridge) | 45 кадров перехода, три варианта света, восемь символов, 25 положений рычага, икринка и координаты движения |
 | [Model](Model) | Сцена Blender, скрипты построения модели, рендеринга и проверки зазоров |
 | [OzonFreshUITests](OzonFreshUITests) | Запуск с кнопки и рычага, выигрыш и повтор, прерывание и возврат к месту прокрутки |
+
+При открытии приложение в фоне готовит изображения и заранее собирает игровой экран. Камера хранит текущий кадр и до двух следующих. Если нужный кадр ещё не готов, приложение читает его из комплекта ресурсов. Во время первого вращения загружается свет выигрыша. При повторной игре в том же сеансе он уже готов. После закрытия игры приложение освобождает изображения автомата.
+
+[Сравнение производительности приложения и сцены Blender](Performance.md)
 
 [Два снимка в Figma](https://www.figma.com/design/ridB7NpBEKi1TrkfMkyFfX/?node-id=2538-8) показывают разные положения исходной корзины размером 402 × 874 pt. Шрифт [Onest](https://github.com/google/fonts/tree/main/ofl/onest) подобран по метрикам. [Лицензия шрифта](OzonFresh/Fonts/OFL.txt) включена в проект. Палитра переведена из Display P3 в sRGB.
 
@@ -55,6 +60,12 @@ swiftc OzonFresh/Source/GlyphPath.swift Icons/Export.swift -o .work/export-icons
 ## Модель и движение
 
 В `Model/FreshFridge.blend` аппарат собран в коллекциях 05–08, блюдце, хлеб, масло и икринка — в коллекции 09. Чтобы переместить автомат целиком, выберите `JACKPOT  •  move machine`. У дверцы и рычага отдельные оси вращения `HINGE` и `LEVER`. Лента с продуктами и шрифт вывески упакованы в модель.
+
+Для просмотра анимации откройте [FreshFridge-Playback.blend](Model/FreshFridge-Playback.blend). В этой копии Blender заранее применил модификаторы 14 деталей корпуса вокруг барабанов. Геометрия, освещение и анимация сохранены. Для редактирования модификаторов используйте [FreshFridge.blend](Model/FreshFridge.blend). После правок сохраните исходник и пересоберите копию из корня проекта.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python Model/build_playback.py
+```
 
 | Кадр Blender | Событие |
 | --- | --- |

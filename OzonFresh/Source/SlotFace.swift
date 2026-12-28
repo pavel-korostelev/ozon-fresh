@@ -15,36 +15,47 @@ enum SlotLight: String {
 struct LightingPass: View {
     let light: SlotLight
     let cabinet: Bool
+    let session: SlotSession
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
-    @MainActor private struct Plate {
-        let room: UIImage
-        let machine: UIImage
+    // Keep each bitmap on its own layer. It can be detached on dismissal even
+    // when the system retains the last hit-tested view tree until another tap.
+    private struct PlateImage: UIViewRepresentable {
+        let session: SlotSession
+        let phase: SlotLight
+        let cabinet: Bool
 
-        init(_ name: String) {
-            func decoded(_ suffix: String) -> UIImage {
-                let image = BundleArt.image("Fridge/" + name + suffix)
-                return image.preparingForDisplay() ?? image
+        func makeUIView(context: Context) -> UIImageView {
+            UIImageView()
+        }
+
+        func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIImageView, context: Context) -> CGSize? {
+            proposal.replacingUnspecifiedDimensions()
+        }
+
+        func updateUIView(_ view: UIImageView, context: Context) {
+            let layer: SlotArtwork.Plate? = switch phase {
+            case .idle: session.artwork?.idle
+            case .playing: session.artwork?.playing
+            case .prize: session.prize
             }
-            room = decoded(".jpg")
-            machine = decoded("-machine.png")
+            view.image = cabinet ? layer?.machine : layer?.room
+        }
+
+        static func dismantleUIView(_ view: UIImageView, coordinator: ()) {
+            view.image = nil
         }
     }
 
-    private static let plates = [SlotLight.idle, .playing, .prize].map { Plate($0.rawValue) }
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
-    private func plate(_ index: Int) -> some View {
-        let pass = Self.plates[index]
-        return Image(uiImage: cabinet ? pass.machine : pass.room)
-            .resizable()
-            .interpolation(.high)
+    private func plate(_ phase: SlotLight) -> some View {
+        PlateImage(session: session, phase: phase, cabinet: cabinet)
     }
 
     var body: some View {
         ZStack {
-            plate(0)
-            plate(1).opacity(light == .playing ? 1 : 0)
-            plate(2).opacity(light == .prize ? 1 : 0)
+            plate(.idle)
+            plate(.playing).opacity(light == .playing ? 1 : 0)
+            plate(.prize).opacity(light == .prize ? 1 : 0)
         }
         .animation(reduced ? nil : .easeInOut(duration: light == .playing ? 0.19 : 0.12), value: light)
     }
@@ -56,34 +67,21 @@ struct SlotFace: View {
     let time: Double
     let light: SlotLight
     let invitation: Double
-
-    private static let symbols = tiles(in: "Reel.png", columns: 1, rows: 8)
-    private static let poses = tiles(in: "lever.png", columns: 5, rows: 5)
-
-    private static func tiles(in name: String, columns: Int, rows: Int) -> [Image] {
-        let source = BundleArt.image("Fridge/" + name)
-        let bitmap = (source.preparingForDisplay() ?? source).cgImage!
-        let w = bitmap.width / columns, h = bitmap.height / rows
-        return (0..<(columns * rows)).map { index in
-            let box = CGRect(x: index % columns * w, y: index / columns * h, width: w, height: h)
-            return Image(decorative: bitmap.cropping(to: box)!, scale: 1)
-        }
-    }
+    let session: SlotSession
 
     var body: some View {
-        let icons = Self.symbols
         // The lever atlas has 19 pull angles, five idle poses and a warm resting pose.
         let pose: Int = switch light {
         case .idle: 19 + Int((4 * invitation).rounded())
         case .playing: spin?.lever(time) ?? 0
         case .prize: 24
         }
-        let lever = Self.poses[pose]
         let lights = SlotProjection.shared.bulbs
         ZStack {
-            LightingPass(light: light, cabinet: true)
+            LightingPass(light: light, cabinet: true, session: session)
             Canvas { context, size in
                 context.scaleBy(x: size.width / 1200, y: size.width / 1200)
+                guard let icons = session.artwork?.symbols else { return }
                 for column in 0..<3 {
                     let rest = light == .prize ? 0 : SlotSpin.initial[column]
                     let phase = spin?.phase(column, at: time) ?? Double(rest)
@@ -95,6 +93,7 @@ struct SlotFace: View {
 
             Canvas { context, size in
                 context.scaleBy(x: size.width / 1200, y: size.width / 1200)
+                guard let lever = session.artwork?.poses[pose] else { return }
                 context.draw(lever, in: CGRect(x: 960, y: 120, width: 240, height: 720))
                 bulbs(&context, lights)
             }
