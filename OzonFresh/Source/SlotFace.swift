@@ -2,12 +2,6 @@ import SwiftUI
 
 enum SlotLight: String {
     case idle = "focus", playing = "spin", prize = "win"
-
-    static let step: TimeInterval = 0.1
-
-    static func isLit(_ bulb: Int, at time: TimeInterval) -> Bool {
-        (bulb + Int(time / step)).isMultiple(of: 3)
-    }
 }
 
 /// Keep the three lighting passes decoded during a round. Image opacity is
@@ -68,6 +62,7 @@ struct SlotFace: View {
     let light: SlotLight
     let invitation: Double
     let session: SlotSession
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
 
     var body: some View {
         // The lever atlas has 19 pull angles, five idle poses and a warm resting pose.
@@ -76,7 +71,6 @@ struct SlotFace: View {
         case .playing: spin?.lever(time) ?? 0
         case .prize: 24
         }
-        let lights = SlotProjection.shared.bulbs
         ZStack {
             LightingPass(light: light, cabinet: true, session: session)
             Canvas { context, size in
@@ -95,8 +89,39 @@ struct SlotFace: View {
                 context.scaleBy(x: size.width / 1200, y: size.width / 1200)
                 guard let lever = session.artwork?.poses[pose] else { return }
                 context.draw(lever, in: CGRect(x: 960, y: 120, width: 240, height: 720))
-                bulbs(&context, lights)
+                if spin != nil && time >= SlotSpin.reelStart && !dimFlashes {
+                    drawBulbs(&context)
+                }
             }
+        }
+    }
+
+    // The steady glow is baked into the cabinet. Only animate during a round,
+    // using the reel clock so the chase ends exactly at the last stop.
+    private func drawBulbs(_ context: inout GraphicsContext) {
+        let gold = Gradient(colors: [
+            Color(red: 1, green: 0.96, blue: 0.77),
+            Color(red: 1, green: 0.78, blue: 0.24).opacity(0.65),
+            .orange.opacity(0.24), .clear
+        ])
+        let amber = Gradient(colors: [Color(red: 0.77, green: 0.27, blue: 0.02), .clear])
+        let win = time - SlotSpin.jackpot
+        let phase = (time - SlotSpin.reelStart) / 0.36
+        for (index, point) in SlotProjection.shared.bulbs.enumerated() {
+            let strength: Double
+            if win < 0 {
+                strength = cos(2 * .pi * (phase + Double(index % 3) / 3)) * min(1, phase * 4)
+            } else {
+                let fade = min(1, max(0, (SlotSpin.finish - time) / 0.3))
+                strength = (0.55 + 0.45 * cos(4 * .pi * win)) * fade
+            }
+            let center = CGPoint(x: point.x, y: point.y - 960)
+            let radius: CGFloat = strength < 0 ? 21 : 47
+            let spot = CGRect(x: center.x - radius, y: center.y - radius,
+                              width: radius * 2, height: radius * 2)
+            context.opacity = strength < 0 ? -strength * 0.64 : strength
+            context.fill(Path(ellipseIn: spot), with: .radialGradient(
+                strength < 0 ? amber : gold, center: center, startRadius: 8, endRadius: radius))
         }
     }
 
@@ -133,24 +158,5 @@ struct SlotFace: View {
         context.fill(Path(roundedRect: window, cornerRadius: 16),
                      with: .linearGradient(shadow, startPoint: CGPoint(x: x, y: window.minY),
                                            endPoint: CGPoint(x: x, y: window.maxY)))
-    }
-
-    private func bulbs(_ context: inout GraphicsContext, _ lights: [CGPoint]) {
-        context.blendMode = .plusLighter
-        for (i, point) in lights.enumerated() {
-            let strength: Double
-            switch light {
-            case .idle: strength = 0.18 + invitation * (i.isMultiple(of: 2) ? 0.35 : 0.03)
-            case .playing: strength = SlotLight.isLit(i, at: time) ? 1 : 0.11
-            case .prize: strength = 0.87 + 0.13 * cos(time * 15)
-            }
-            let center = CGPoint(x: point.x, y: point.y - 960)
-            let gradient = Gradient(colors: [
-                Color.white.opacity(strength), Color.yellow.opacity(0.42 * strength),
-                Color.orange.opacity(0.18 * strength), .clear
-            ])
-            let spot = Path(ellipseIn: CGRect(x: center.x - 55, y: center.y - 55, width: 110, height: 110))
-            context.fill(spot, with: .radialGradient(gradient, center: center, startRadius: 4, endRadius: 55))
-        }
     }
 }

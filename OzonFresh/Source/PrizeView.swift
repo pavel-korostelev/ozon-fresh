@@ -3,7 +3,6 @@ import SwiftUI
 /// Camera-space positions from the Blender scene, sampled once at export.
 struct SlotProjection: Decodable {
     let bulbs: [CGPoint]
-    let thumbnailBulbs: [CGPoint?] // Same indices, nil behind the door.
     let flight: [Pose]
 
     struct Pose: Decodable {
@@ -14,6 +13,7 @@ struct SlotProjection: Decodable {
         guard let url = Bundle.main.url(forResource: "motion", withExtension: "json", subdirectory: "Fridge"),
               let data = try? Data(contentsOf: url),
               let rig = try? JSONDecoder().decode(Self.self, from: data),
+              rig.bulbs.count == 25,
               rig.flight.count == 59 else {
             preconditionFailure("Missing or incomplete Fridge/motion.json. Run Model/render_frames.py.")
         }

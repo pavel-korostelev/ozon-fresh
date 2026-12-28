@@ -52,10 +52,10 @@ def shoot(filename, samples):
     bpy.ops.render.render(write_still=True)
 
 
-def rgb(filename):
+def rgb(image):
     # OIIO returns premultiplied PNG pixels. After the cart has faded, the
     # opaque panel replaces transparency and we can use smaller JPEGs.
-    rgba = oiio.ImageBuf(str(filename)).get_pixels(oiio.FLOAT)
+    rgba = image.get_pixels(oiio.FLOAT)
     panel = np.array([29, 32, 36], dtype=np.float32) / 255
     pixels = rgba[:, :, :3] + (1 - rgba[:, :, 3:]) * panel
     return np.uint8(np.clip(pixels * 255 + .5, 0, 255))
@@ -86,12 +86,13 @@ def camera_move():
     for i in args.steps:
         camera_pose(i)
         name = f'camera{i:02d}'
+        png = work / (name + '.png')
+        shoot(png, 48 if i == 0 else 16 if i < 15 else 14)
+        image = warm_bulbs(png)
         if i < 15:
-            shoot(output / (name + '.png'), 48 if i == 0 else 16)
+            assert image.write(str(output / png.name)), image.geterror()
         else:
-            png = work / (name + '.png')
-            shoot(png, 14)
-            save_jpeg(output / (name + '.jpg'), rgb(png), 93)
+            save_jpeg(output / (name + '.jpg'), rgb(image), 93)
 
 
 def focus():
@@ -109,6 +110,8 @@ def focus():
 geometry = {ob for ob in scene.objects if ob.type in ('MESH', 'FONT') and not ob.hide_render}
 machine = {ob for group in scene.collection.children if group.name[:2] in ('05','06','07','08')
            for ob in group.objects if ob in geometry}
+bulbs = sorted((ob for ob in machine if ob.name.startswith(('Bulb • amber', 'Bulb • pearl'))),
+               key=lambda ob: ob.name)
 handle = scene.objects['LEVER  •  animate X']
 arm = set(handle.children)
 roe = scene.objects['Prize • salmon roe']
@@ -133,11 +136,14 @@ def plates():
         show(geometry - machine - prize)
         png = work / (name + '.png')
         shoot(png, 32)
-        save_jpeg(output / (name + '.jpg'), rgb(png), 96)
+        save_jpeg(output / (name + '.jpg'), rgb(oiio.ImageBuf(str(png))), 96)
 
         crop(0, 960, 1200, 1080)
         show(machine - arm)
-        shoot(output / (name + '-machine.png'), 40)
+        png = work / (name + '-machine.png')
+        shoot(png, 40)
+        image = warm_bulbs(png, top=960)
+        assert image.write(str(output / png.name)), image.geterror()
 
 
 def lever():
@@ -166,17 +172,35 @@ def project(point):
     return [round(render.resolution_x*pos.x, 3), round(render.resolution_y*(1-pos.y), 3)]
 
 
-def thumbnail_bulbs(bulbs):
-    # Keep the same chase order, skipping bulbs hidden by the partly open door.
-    camera_pose(0)
+def warm_bulbs(png, top=0):
+    """Bake a warm glass centre and a small gold halo into each Cycles plate."""
+    image = oiio.ImageBuf(str(png))
     graph = bpy.context.evaluated_depsgraph_get()
     eye = scene.camera.matrix_world.translation
-    points = []
     for bulb in bulbs:
         center = bulb.matrix_world.translation
-        hit = scene.ray_cast(graph, eye, center - eye)[4]
-        points.append(project(center) if hit == bulb else None)
-    return points
+        if scene.ray_cast(graph, eye, center - eye)[4] != bulb:
+            continue
+        x, y = project(center)
+        rim = center.copy()
+        rim.z += bulb.dimensions.z / 2
+        radius = y - project(rim)[1]
+        y -= top
+        # Scale the falloff with the projected glass, including in the thumbnail.
+        reach = 3.75 * radius
+        left, right = round(x - reach), round(x + reach)
+        upper, lower = round(y - reach), round(y + reach)
+        roi = oiio.ROI(left, right, upper, lower, 0, 1, 0, 4)
+        patch = image.get_pixels(oiio.FLOAT, roi)
+        v, u = np.ogrid[upper:lower, left:right]
+        d2 = (((u + .5 - x)**2 + (v + .5 - y)**2) / radius**2)[:, :, None]
+        # Keep the transparent outline of the cabinet premultiplied.
+        color, alpha = patch[:, :, :3], patch[:, :, 3:]
+        color += (alpha * (1, .73, .15) - color) * (.54 * np.exp(-.60 * d2))
+        color += (alpha * (1, .94, .68) - color) * (.79 * np.exp(-1.6 * d2))
+        color += (alpha - color) * (1, .58, .08) * (.38 * np.exp(-.45 * d2))
+        image.set_pixels(roi, patch)
+    return image
 
 
 def motion():
@@ -184,7 +208,6 @@ def motion():
     # slight change of apparent size as the bead travels away from the viewer.
     render.use_border = render.use_crop_to_border = False
     scene.frame_set(73)
-    bulbs = [ob for ob in machine if ob.name.startswith(('Bulb • amber','Bulb • pearl'))]
     def angle(ob):
         x, y = project(ob.matrix_world.translation)
         return atan2(y-1500, x-530)
@@ -204,7 +227,7 @@ def motion():
     crop(round(cx)-48, round(cy)-48, 96, 96)
     render.resolution_x, render.resolution_y = 3600, 9000
     shoot(output / 'roe.png', 48)
-    data = dict(bulbs=lights, thumbnailBulbs=thumbnail_bulbs(bulbs), flight=flight)
+    data = dict(bulbs=lights, flight=flight)
     (output / 'motion.json').write_text(json.dumps(data, indent=1) + '\n')
 
 

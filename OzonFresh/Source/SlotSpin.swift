@@ -4,6 +4,7 @@ import Foundation
 /// Timing follows the 60 fps Blender scene. Frame 73 is the start of a round.
 struct SlotSpin: Equatable {
     static let stops = [1.60, 2.00, 2.40]
+    static let reelStart = 7.0 / 60
     static let initial = [3, 1, 7]  // Cherry, lemon, carrot. Slot zero is the tin.
     static let jackpot = stops[2]
     static let release = (246.0 - 73) / 60
@@ -33,7 +34,7 @@ struct SlotSpin: Equatable {
 
     /// Each drum makes one continuous run to its own landing time.
     func phase(_ column: Int, at time: Double) -> Double {
-        let release = 7.0 / 60
+        let release = Self.reelStart
         let stop = Self.stops[column]
         let t = min(1, max(0, (time - release) / (stop - release)))
         let up = 0.12, down = 0.34
