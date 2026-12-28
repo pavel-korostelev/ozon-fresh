@@ -341,7 +341,6 @@ for i in range(46):
 for key, label in zip(jackpot.STOP_FRAMES, ['First tin', 'Second tin', 'Jackpot!']):
     scene.timeline_markers.new(label, frame=key)
 scene.timeline_markers.new('Pull', frame=85)
-scene.timeline_markers.new('Carrot pause', frame=181)
 scene.timeline_markers.new('Payout', frame=247)
 scene.timeline_markers.new('On the butter', frame=276)
 scene.timeline_markers.new('Settled', frame=304)

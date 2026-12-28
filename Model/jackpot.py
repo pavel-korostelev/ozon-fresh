@@ -55,15 +55,9 @@ def drum(group, pos, material, column):
     for f in ob.data.polygons:
         f.use_smooth = True
     start, end = INITIAL[column], STOP_FRAMES[column]
+    finish = SYMBOLS * (2 + column)
     for frame in range(80, end + 1):
-        # A false stop on the carrot gives the last tin its own beat.
-        finish = SYMBOLS * (2 + column)
-        if column == 2:
-            phase = start + (finish - 1 - start) * spin_progress(min(1, (frame - 80) / 101))
-            u = max(0, (frame - 202) / 15)
-            phase += u * u * (3 - 2 * u)
-        else:
-            phase = start + (finish - start) * spin_progress((frame - 80) / (end - 80))
+        phase = start + (finish - start) * spin_progress((frame - 80) / (end - 80))
         ob.rotation_euler.x = phase * 2 * pi / SYMBOLS
         ob.keyframe_insert(data_path='rotation_euler', index=0, frame=frame)
     return ob

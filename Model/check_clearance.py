@@ -136,10 +136,13 @@ for i, (symbol, stop) in enumerate(((3, 169), (1, 193), (7, 217)), start=1):
             assert symbol * 45 < angle < final - .001, (i, frame, angle)
         else:
             assert isclose(angle, final, abs_tol=.001), (i, frame, angle)
-for frame in range(181, 203):
-    scene.frame_set(frame)
-    assert isclose(degrees(scene.objects['Drum 3'].rotation_euler.x), 31 * 45, abs_tol=.001), frame
-print('Full lever stroke clear. Fruit, carrot pause, three staggered caviar stops and hold OK.')
+    # Check every key without recomputing the rest of the scene at each frame.
+    action = drum.animation_data.action
+    curve = next(c for c in action.layers[0].strips[0].channelbag(drum.animation_data.action_slot).fcurves
+                 if c.data_path == 'rotation_euler' and c.array_index == 0)
+    for frame in range(81, stop + 1):
+        assert curve.evaluate(frame) > curve.evaluate(frame - 1), ('Drum stalled', i, frame)
+print('Full lever stroke clear. Continuous spin, three staggered caviar stops and hold OK.')
 
 # The only loose bead appears after the winning row. Trace its passage through
 # the gap between the wires, including the open door and the lower rack.

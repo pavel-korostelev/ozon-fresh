@@ -31,11 +31,10 @@ struct SlotSpin: Equatable {
         return Int((18 * min(pull, spring)).rounded())
     }
 
-    /// The last drum comes to rest one click early, then slowly rolls into place.
+    /// Each drum makes one continuous run to its own landing time.
     func phase(_ column: Int, at time: Double) -> Double {
         let release = 7.0 / 60
-        let last = column == 2
-        let stop = last ? 1.8 : Self.stops[column]
+        let stop = Self.stops[column]
         let t = min(1, max(0, (time - release) / (stop - release)))
         let up = 0.12, down = 0.34
         let area = 1 - (up + down) * 0.5
@@ -48,9 +47,8 @@ struct SlotSpin: Equatable {
             progress = 1 - (1 - t) * (1 - t) / (2 * down * area)
         }
         let initial = replay ? 0 : Self.initial[column]
-        let target = 8 * (2 + column) - (last ? 1 : 0)
-        let finalClick = last ? ease((time - 2.15) / 0.25) : 0
-        return Double(initial) + Double(target - initial) * progress + finalClick
+        let target = 8 * (2 + column)
+        return Double(initial) + Double(target - initial) * progress
     }
 
     /// Displacements of the independent cabinet layer, in 1200 px projection space.
