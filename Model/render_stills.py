@@ -182,6 +182,11 @@ def food(state):
           (.16, .54, 1) if spin else (.48, .72, 1))
     light('Soft silver edge', .30 if win else .19, (.175, .043), (.265, .028, .979), PLATE,
           (.17, .54, 1) if spin else (.74, .90, 1))
+    if idle:
+        # A soft strip under the front rail lifts the bread and shelf without lighting the reels.
+        fill = light('Lower shelf • bounce', .26, (.94, .065), (0, -.434, .956),
+                     (0, -.24, .717), (.69, .86, 1))
+        fill.data.spread = math.radians(112)
     # Keep narrow catchlights from cutting bright stripes across the wire rack above.
     food_group = next(c for c in bpy.context.scene.collection.children if c.name.startswith('09 '))
     for name in ('Winner • reward', 'Butter • rim', 'Saucer • softbox', 'Pearl • glint',
