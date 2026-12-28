@@ -70,6 +70,13 @@ struct JackpotView: View {
                     CaviarPromoView(deadline: promoDeadline, dismiss: dismissPromo)
                         .padding(.horizontal, 20)
                         .transition(reduced ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+                    if !reduced {
+                        Confetti(start: promoDeadline.addingTimeInterval(-CaviarPromoView.duration))
+                            .zIndex(1)
+                            .transition(.identity)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 } else if controlsVisible {
                     // Describe the scene only while its controls are available.
                     Color.clear
@@ -160,10 +167,6 @@ struct JackpotView: View {
                             .position(center)
                     }
                     FridgeShade()
-                    if motion != nil && time >= SlotSpin.jackpot {
-                        Confetti(time: time - SlotSpin.jackpot,
-                                 origin: CGPoint(x: w * 530 / 1200, y: center.y))
-                    }
                 }
             }
             .allowsHitTesting(false)

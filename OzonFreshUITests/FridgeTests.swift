@@ -120,9 +120,9 @@ final class FridgeTests: XCTestCase {
         open(app)
         try await Task.sleep(for: .milliseconds(920))
         app.buttons["pullLever"].tap()
-        // The row and the single bead must persist after confetti ends at 4.65 s.
-        try await Task.sleep(for: .seconds(5))
         waitForPromo(app)
+        // Let the burst finish before dismissing the promo and checking the prize.
+        try await Task.sleep(for: .seconds(2.3))
         dismissPromo(app)
         capture("07-Settled")
         close(app)

@@ -68,7 +68,7 @@ final class StudioMovie {
         surface.bringSubviewToFront(previous)
         front.alpha = 1
         front.player.playImmediately(atRate: 1)
-        // A tap can interrupt either the hint or the last pieces of confetti.
+        // A tap can interrupt the hint or the end of the previous round.
         if interrupted {
             UIView.animate(withDuration: 0.075) { previous.alpha = 0 }
         } else {

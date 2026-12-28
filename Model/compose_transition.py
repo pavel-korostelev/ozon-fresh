@@ -21,7 +21,7 @@ STUDIO = ROOT / 'Preview/Studio'
 FPS = 60
 WIDTH, HEIGHT = 1200, 1710
 PULL, WIN, REST = 73, 217, 304
-SETTLED = 356  # Last piece of confetti has left the frame.
+SETTLED = 356  # The lights have settled and the optional foil pass is over.
 FIRST, END = 1, 391  # inclusive start and exclusive end
 CASE_X, CASE_Y = 24, 288
 ARM_X, ARM_Y = 948, 351
@@ -271,7 +271,8 @@ def encode(scene):
         for frame in range(PULL if scene.replay else FIRST, END):
             key = 1 if frame <= 21 or 65 <= frame <= PULL else min(frame, SETTLED)
             if previous != key:
-                pixels = scene.paint(frame)
+                # SwiftUI launches confetti with the promo, after the payout.
+                pixels = scene.paint(frame, foil=False)
                 previous = key
             encoder.stdin.write(pixels)
             if frame % 30 == 0:
