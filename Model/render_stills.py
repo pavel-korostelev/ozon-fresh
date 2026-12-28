@@ -152,7 +152,7 @@ def crumb(name, power):
 
 
 def food(state):
-    idle, spin, win = state == 'Idle', state == 'Spin', state == 'Win'
+    win = state == 'Win'
     bead = paint('Roe • salmon jelly', Emission_Strength=.074, Transmission_Weight=.52,
                  IOR=1.38, Coat_Weight=.38, Specular_IOR_Level=.29)
     colors = next(n for n in bead.node_tree.nodes if n.type == 'VALTORGB').color_ramp
@@ -168,21 +168,21 @@ def food(state):
     crumb('Bread • crumb', .81)
     crumb('Bread • caramel', .58)
     # Keep the gold and silver edges on the plate separate from the machine's lighting.
-    power = .68 if idle else .215 if spin else 1
+    power = .68 if not win else 1
     light('Saucer • softbox', .155 * power, .24, (-.23, -.27, .99), PLATE, (1, .93, .84))
     light('Butter • rim', .92 * power, .17, (-.18, .065, .992), PLATE, (1, .88, .65))
-    light('Soft front fill', .14 if idle else .055 if spin else .085, (.42, .18), (.07, -.73, .936),
-          PLATE, (.85, .96, 1) if idle else (.58, .76, 1))
+    light('Soft front fill', .14 if not win else .085, (.42, .18), (.07, -.73, .936),
+          PLATE, (.85, .96, 1) if not win else (.58, .76, 1))
     light('Pearl • glint', .064 if win else 0, .05, (-.135, -.24, .975), PLATE, (1, .97, .93))
-    light('Winner • reward', .91 if win else .435 if idle else 0, .23,
+    light('Winner • reward', .91 if win else .435, .23,
           (-.30, -.46, 1.08), PLATE, (1, .8, .53))
     for side in (-1, 1):
         light('Plate • rim %d' % side, .125 if win else 0)
     light('Crisper • fill', .26 if win else .22, .50, (.295, -.729, .906), PLATE,
-          (.16, .54, 1) if spin else (.48, .72, 1))
+          (.48, .72, 1))
     light('Soft silver edge', .30 if win else .19, (.175, .043), (.265, .028, .979), PLATE,
-          (.17, .54, 1) if spin else (.74, .90, 1))
-    if idle:
+          (.74, .90, 1))
+    if not win:
         # A soft strip under the front rail lifts the bread and shelf without lighting the reels.
         fill = light('Lower shelf • bounce', .26, (.94, .065), (0, -.434, .956),
                      (0, -.24, .717), (.69, .86, 1))
@@ -228,48 +228,48 @@ def finishes():
 
 
 def light_room(state):
-    idle, spin, win = state == 'Idle', state == 'Spin', state == 'Win'
+    win = state == 'Win'
     world = bpy.context.scene.world.node_tree
     world.animation_data_clear()
     sky = world.nodes['Background'].inputs
-    sky[0].default_value = (.31, .50, .84, 1) if not spin else (.075, .26, 1, 1)
-    sky[1].default_value = .19 if idle else .069 if spin else .115
-    light('Softbox • left', 92 if idle else 27 if spin else 68)
-    light('Softbox • top', 30 if idle else 9 if spin else 22)
-    light('Bounce card', 40 if idle else 12 if spin else 37)
-    light('Jackpot • key', 2.85 if idle else 1.54 if spin else 3.05,
+    sky[0].default_value = (.31, .50, .84, 1)
+    sky[1].default_value = .19 if not win else .115
+    light('Softbox • left', 92 if not win else 68)
+    light('Softbox • top', 30 if not win else 22)
+    light('Bounce card', 40 if not win else 37)
+    light('Jackpot • key', 2.85 if not win else 3.05,
           (.43, .75), (-.70, -1.23, 1.98), CENTER, (1, .89, .73))
-    light('Jackpot • strip', 1.38 if idle else .96 if spin else 1.05,
+    light('Jackpot • strip', 1.38 if not win else 1.05,
           (.17, .79), (.82, -1.06, 1.63), CENTER, (.47, .82, 1) if not win else (1, .76, .54))
-    light('Shelf • cool fill', .54 if idle else .48 if spin else .07, .81,
-          (0, -.84, 1.48), (0, .1, 1.42), (.13, .46, 1) if spin else (.24, .65, 1))
-    light('Milk glass • top', .8 if idle else .46 if spin else .05,
-          (.50, .12), (0, -.17, 1.966), (0, .14, 1.65), (.08, .49, 1) if spin else (.37, .74, 1))
+    light('Shelf • cool fill', .54 if not win else .07, .81,
+          (0, -.84, 1.48), (0, .1, 1.42), (.24, .65, 1))
+    light('Milk glass • top', .8 if not win else .05,
+          (.50, .12), (0, -.17, 1.966), (0, .14, 1.65), (.37, .74, 1))
     light('Winner • amber', 2.3 if win else 0, (.46, .16), (0, -.28, 1.942), (0, .2, 1.8), (1, .43, .105))
-    side_color = (.003, .149, 1) if spin else (.17, .61, 1)
+    side_color = (.17, .61, 1)
     for side in (-1, 1):
-        light('Ambient blue %d' % side, .58 if idle else .94 if spin else .024,
+        light('Ambient blue %d' % side, .58 if not win else .024,
               .28, (side * .23, -.35, 1.82), (side * .53, .15, 1.69), side_color)
         light('Wings • warm %d' % side, .89 if win else 0, (.115, .4),
               (side * .39, -.10, 1.46), (side * .54, .28, 1.49), (1, .335, .072))
         for i in range(2):
-            light('Bulb bounce %d %d' % (side, i), .038 if idle else .052 if spin else .16, .15,
+            light('Bulb bounce %d %d' % (side, i), .038 if not win else .16, .15,
                   (side * .382, -.374, 1.25 + i * .382), (side * .58, -.12, 1.32 + i * .32),
                   (1, .38, .065)).visible_glossy = False
-        light('Wall wash %d' % side, .174 if idle else .33 if spin else .48,
+        light('Wall wash %d' % side, .174 if not win else .48,
               (.085, .44), (side * .411, -.434, 1.48), (side * .56, .14, 1.5),
-              (1, .45, .12) if win else (.019, .28, 1) if spin else (.32, .76, 1)).visible_glossy = False
+              (1, .45, .12) if win else (.32, .76, 1)).visible_glossy = False
     # Cooler sweep behind the machine and a reflected highlight on the upper trim.
-    light('Backlight', .26 if idle else .45 if spin else .34,
+    light('Backlight', .26 if not win else .34,
           (.55, .08), (0, .018, 1.922), (0, -.015, 2.13),
-          (1, .48, .10) if win else (.045, .48, 1) if spin else (.32, .8, 1))
-    light('Portrait strip', .88 if spin else 1.05, (.11, .53), (-.18, -.97, 2.16),
+          (1, .48, .10) if win else (.32, .8, 1))
+    light('Portrait strip', 1.05, (.11, .53), (-.18, -.97, 2.16),
           (.12, -.36, 1.65), (1, .95, .85))
     light('Knob catchlight', .31, (.069, .133), (.245, -.59, 1.88),
           (.41, -.28, 1.73), (1, .96, .8))
-    light('Edge strip', .59 if idle else .92 if spin else .91, (.06, .68), (.62, -.69, 1.48),
+    light('Edge strip', .59 if not win else .91, (.06, .68), (.62, -.69, 1.48),
           (.40, -.22, 1.51), (1, .71, .3) if win else (.12, .8, 1))
-    led = (1, .53, .22, 1) if win else (.012, .43, 1, 1) if spin else (.52, .89, 1, 1)
+    led = (1, .53, .22, 1) if win else (.52, .89, 1, 1)
     paint('Lamp diffuser', Emission_Color=led, Emission_Strength=2.75 if not win else 3.25)
 
 
@@ -314,7 +314,7 @@ def glazing(state):
     card((.39, -1.33, 1.58), .134, 1.36, 24, 2.3, color)
     # Vertical illumination rolloff of a paper strip where it bends behind the face.
     paper = paint('Printed paper • fruit and caviar',
-                  Emission_Strength=.52 if state == 'Spin' else .485,
+                  Emission_Strength=.485,
                   Roughness=.39, Specular_IOR_Level=.038)
     tree = paper.node_tree
     geo = tree.nodes.new('ShaderNodeNewGeometry')
@@ -530,6 +530,7 @@ def setup(state, args, *, with_confetti=True):
     scene.camera.data.dof.focus_distance = 2.705
     scene.camera.data.dof.aperture_fstop = 7.1
     finishes()
+    # Only the bulbs chase during the spin. The shelves and cabinet stay lit until the win.
     light_room(state)
     food(state)
     glazing(state)

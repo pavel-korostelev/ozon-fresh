@@ -154,7 +154,8 @@ class Round:
         self.replay = replay
         self.rig = json.loads((PASSES / 'rig.json').read_text())
         states = ('Idle', 'Spin', 'Win')
-        self.rooms = [read(s + '-room')[:, :, :3].copy() for s in states]
+        self.idle_room = read('Idle-room')[:, :, :3].copy()
+        self.win_room = read('Win-room')[:, :, :3].copy()
         self.arms = [read(s + '-lever') for s in states]
         self.cases = [np.pad(read(s + '-case'), ((0, 0), (0, 30), (0, 0))) for s in states]
         self.drums = Drums(self.rig, self.cases[1], replay)
@@ -214,20 +215,22 @@ class Round:
             frame = SETTLED
         previous_bead = 0
         if frame <= PULL:
-            room, case = self.rooms[0], self.cases[0]
+            room, case = self.idle_room, self.cases[0]
         elif frame < WIN:
             t = ease((frame - PULL) / 11.4)
             origin = 2 if self.replay else 0
+            # Reuse the exact same shelf and sandwich until the final stop.
+            room = self.idle_room
             if self.replay:
                 previous_bead = 1 - t
-            room = mix(self.rooms[origin], self.rooms[1], t)
+                room = mix(self.win_room, self.idle_room, t)
             case = mix(self.cases[origin], self.spinning(frame), t)
         elif frame <= WIN + 7:
             t = ease((frame - WIN) / 7.2)
-            room = mix(*self.rooms[1:], t)
+            room = mix(self.idle_room, self.win_room, t)
             case = mix(self.spinning(WIN), self.cases[2], t)
         else:
-            room, case = self.rooms[2], self.cases[2]
+            room, case = self.win_room, self.cases[2]
         out, cabinet = room.copy(), case.copy()
         arm = self.lever(frame)
         # Render the pivot and shaft together. Feather only the seam on the

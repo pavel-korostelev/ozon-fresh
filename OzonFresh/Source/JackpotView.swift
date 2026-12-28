@@ -18,8 +18,7 @@ struct JackpotView: View {
     private var canPull: Bool { active && !busy && (session.movie?.ready ?? true) }
 
     private var light: SlotLight {
-        if landed == 3 { return .prize }
-        return spin == nil ? .idle : .playing
+        landed == 3 ? .prize : .idle
     }
 
     private var status: String {

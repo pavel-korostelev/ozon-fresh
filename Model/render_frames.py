@@ -149,7 +149,7 @@ def crop(left, top, width, height):
 
 
 def plates():
-    for frame, name in [(73, 'focus'), (135, 'spin'), (244, 'win')]:
+    for frame, name in [(73, 'focus'), (244, 'win')]:
         scene.frame_set(frame)
         render.use_border = render.use_crop_to_border = False
         show(geometry - machine - prize)
@@ -171,7 +171,7 @@ def lever():
     show(arm)
     handle.animation_data_clear()
     poses = []
-    angles = [(135, 12 + 92 * i / 18) for i in range(19)]
+    angles = [(73, 12 + 92 * i / 18) for i in range(19)]
     angles.extend((73, 12 + 4*i) for i in range(5))
     angles.append((244, 12))
     for i, (frame, angle) in enumerate(angles):

@@ -20,7 +20,6 @@ final class SlotArtwork: Sendable {
     }
 
     let idle = Plate(.idle)
-    let playing = Plate(.playing)
     let symbols = tiles("Reel.png", columns: 1, rows: 8)
     let poses = tiles("lever.png", columns: 5, rows: 5)
     let roe = Image(uiImage: decoded("roe.png"))

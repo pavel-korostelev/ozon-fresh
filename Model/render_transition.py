@@ -104,8 +104,9 @@ def stock():
 
 def plates(state):
     sc, visible, room, body, arm = setup(state)
-    expose(visible, room)
-    shoot(state + '-room', (0, 0, WIDTH, 1710), 52)
+    if state != 'Spin':
+        expose(visible, room)
+        shoot(state + '-room', (0, 0, WIDTH, 1710), 52)
     expose(visible, body)
     if state == 'Spin':
         paper = stock()
@@ -162,21 +163,13 @@ def arms():
     for i in range(1, 23):
         handle.rotation_euler.x = math.radians(12 + 16 * math.sin(math.pi * i / 44) ** 2)
         shoot('hint-%02d' % i, ARM, 24)
-    idle = {o.name: (o.data.energy, tuple(o.data.color)) for o in sc.objects if o.type == 'LIGHT'}
     sc, visible, room, body, arm = setup('Spin')
     expose(visible, arm | body)
     sc.render.use_motion_blur = True
     anchor = sc.objects['JACKPOT  •  move machine']
     anchor.animation_data_clear()  # Cabinet recoil is applied to all passes at once.
-    lamps = [(o.data, o.data.energy, tuple(o.data.color), *idle[o.name])
-             for o in sc.objects if o.type == 'LIGHT']
     for frame in range(74, 109):
         sc.frame_set(frame)
-        t = min(1., (frame - 73) / 11.4)
-        t = t * t * (3 - 2 * t)
-        for data, power, rgb, initial, tint in lamps:
-            data.energy = initial + (power - initial) * t
-            data.color = [a + (b - a) * t for a, b in zip(tint, rgb)]
         shoot('pull-%03d' % frame, ARM, 24)
 
 

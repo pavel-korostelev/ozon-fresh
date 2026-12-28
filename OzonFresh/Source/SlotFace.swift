@@ -1,11 +1,10 @@
 import SwiftUI
 
 enum SlotLight: String {
-    case idle = "focus", playing = "spin", prize = "win"
+    case idle = "focus", prize = "win"
 }
 
-/// Keep the three lighting passes decoded during a round. Image opacity is
-/// animated separately from the drum clock so lighting never resets a spin.
+/// The room and cabinet keep their idle lighting until the last reel stops.
 struct LightingPass: View {
     let light: SlotLight
     let cabinet: Bool
@@ -30,7 +29,6 @@ struct LightingPass: View {
         func updateUIView(_ view: UIImageView, context: Context) {
             let layer: SlotArtwork.Plate? = switch phase {
             case .idle: session.artwork?.idle
-            case .playing: session.artwork?.playing
             case .prize: session.prize
             }
             view.image = cabinet ? layer?.machine : layer?.room
@@ -48,10 +46,9 @@ struct LightingPass: View {
     var body: some View {
         ZStack {
             plate(.idle)
-            plate(.playing).opacity(light == .playing ? 1 : 0)
             plate(.prize).opacity(light == .prize ? 1 : 0)
         }
-        .animation(reduced ? nil : .easeInOut(duration: light == .playing ? 0.19 : 0.12), value: light)
+        .animation(reduced ? nil : .easeInOut(duration: light == .prize ? 0.12 : 0.19), value: light)
     }
 }
 
@@ -67,8 +64,7 @@ struct SlotFace: View {
     var body: some View {
         // The lever atlas has 19 pull angles, five idle poses and a warm resting pose.
         let pose: Int = switch light {
-        case .idle: 19 + Int((4 * invitation).rounded())
-        case .playing: spin?.lever(time) ?? 0
+        case .idle: spin?.lever(time) ?? (19 + Int((4 * invitation).rounded()))
         case .prize: 24
         }
         ZStack {
