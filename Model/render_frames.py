@@ -205,8 +205,11 @@ def crop(left, top, width, height):
 
 
 def plates():
+    from render_stills import liner_bounce
+
     for frame, name in [(73, 'focus'), (244, 'win')]:
         scene.frame_set(frame)
+        liner_bounce(frame == 244)
         render.use_border = render.use_crop_to_border = False
         show(geometry - machine - prize)
         png = work / (name + '.png')

@@ -210,7 +210,7 @@ def finishes():
     paint('Lever • chrome', Metallic=.94, Roughness=.157, Coat_Weight=.19)
     paint('Sign • ivory face', Base_Color=(1, .873, .505, 1), Emission_Strength=.29,
           Metallic=.23, Roughness=.185)
-    paint('Porcelain • cavity', Roughness=.33, Coat_Weight=.10, Emission_Strength=.002)
+    paint('Porcelain • cavity', Roughness=.44, Coat_Weight=.06, Emission_Strength=.002)
     paint('Wire • white powder coat', Base_Color=(.62, .76, .87, 1), Roughness=.225,
           Metallic=.43, Coat_Weight=.19, Emission_Strength=.006)
     paint('Porcelain • seal', Roughness=.292, Coat_Weight=.22)
@@ -225,6 +225,29 @@ def finishes():
         if obj.name.startswith(('Lever • shaft', 'Lever • bearing', 'Shelf 1 • wire', 'Shelf 2 • wire')):
             for polygon in obj.data.polygons:
                 polygon.use_smooth = len(polygon.vertices) == 4
+
+
+def liner_bounce(win):
+    """Carry the diffuser's colour past the cabinet and through the wire shelf."""
+    liner = bpy.data.collections.get('Diffuser • liner receivers')
+    if liner is None:
+        liner = bpy.data.collections.new('Diffuser • liner receivers')
+        for obj in bpy.context.scene.objects:
+            if obj.type == 'MESH' and 'Porcelain • cavity' in obj.data.materials:
+                liner.objects.link(obj)
+    tint = (1, .385, .074) if win else (.28, .65, 1)
+    for side in (-1, 1):
+        # A long diffuse reflection in the narrow gap on each side. Its ends
+        # stay inside the rounded corners, so the light falls off before the rim.
+        upper = light('Diffuser • side %d' % side, .92 if win else .575, (.76, .91),
+                      (side * .473, -.075, 1.49), (side * .544, -.068, 1.49), tint)
+        lower = light('Diffuser • under rack %d' % side, .88 if win else .24, (.60, .37),
+                      (side * .282, -.141, .968), (side * .544, .102, .858), tint)
+        for fill in (upper, lower):
+            # The reels, prize and chrome have their own highlights.
+            fill.light_linking.receiver_collection = liner
+            fill.visible_glossy = False
+            fill.data.cycles.max_bounces = 0
 
 
 def light_room(state):
@@ -250,13 +273,13 @@ def light_room(state):
     for side in (-1, 1):
         light('Ambient blue %d' % side, .58 if not win else .024,
               .28, (side * .23, -.35, 1.82), (side * .53, .15, 1.69), side_color)
-        light('Wings • warm %d' % side, .89 if win else 0, (.115, .4),
+        light('Wings • warm %d' % side, .54 if win else 0, (.115, .4),
               (side * .39, -.10, 1.46), (side * .54, .28, 1.49), (1, .335, .072))
         for i in range(2):
             light('Bulb bounce %d %d' % (side, i), .038 if not win else .16, .15,
                   (side * .382, -.374, 1.25 + i * .382), (side * .58, -.12, 1.32 + i * .32),
                   (1, .38, .065)).visible_glossy = False
-        light('Wall wash %d' % side, .174 if not win else .48,
+        light('Wall wash %d' % side, .14 if not win else .31,
               (.085, .44), (side * .411, -.434, 1.48), (side * .56, .14, 1.5),
               (1, .45, .12) if win else (.32, .76, 1)).visible_glossy = False
     # Cooler sweep behind the machine and a reflected highlight on the upper trim.
@@ -271,6 +294,7 @@ def light_room(state):
           (.40, -.22, 1.51), (1, .71, .3) if win else (.12, .8, 1))
     led = (1, .53, .22, 1) if win else (.52, .89, 1, 1)
     paint('Lamp diffuser', Emission_Color=led, Emission_Strength=2.75 if not win else 3.25)
+    liner_bounce(win)
 
 
 def glazing(state):
