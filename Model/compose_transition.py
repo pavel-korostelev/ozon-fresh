@@ -1,7 +1,8 @@
-"""Composite the 60 Hz Blender passes into a single, silent H.264 preview.
+"""Composite the 60 Hz Blender passes into silent H.264 rounds for the demo.
 
 Run with Blender's Python (NumPy and OpenImageIO) after render_transition.py.
 Requires ffmpeg on PATH. Pass --frames 73 135 304 for individual proof PNGs.
+Use --replay to start on the winning row and the single bead on the butter.
 """
 import argparse
 import json
@@ -17,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / '.work/motion'
 PASSES = WORK / 'passes'
 STUDIO = ROOT / 'Preview/Studio'
-FILM = STUDIO / 'Ikorsk.mp4'
 FPS = 60
 WIDTH, HEIGHT = 1200, 1710
 PULL, WIN, REST = 73, 217, 304
+SETTLED = 356  # Last piece of confetti has left the frame.
 FIRST, END = 1, 391  # inclusive start and exclusive end
 CASE_X, CASE_Y = 24, 288
 ARM_X, ARM_Y = 948, 351
@@ -75,8 +76,15 @@ class Drums:
     Subtracting a black-stock pass from a white one isolates diffuse print lighting.
     The ray-traced glare and reflections stay fixed to the glass as the paper moves.
     """
-    def __init__(self, rig, white):
+    def __init__(self, rig, white, replay):
         self.phases = rig['phases']
+        if replay:
+            # Keep each drum's easing curve, shutter and landing time.
+            # Run the printed strip from the tin at zero to the same final tin.
+            start = np.asarray(self.phases[str(PULL)][1])
+            end = np.asarray(self.phases[str(WIN)][1])
+            self.phases = {f: (np.asarray(samples) - start) * end / (end - start)
+                           for f, samples in self.phases.items()}
         strip = linear(read('strip'))
         h, w, _ = strip.shape
         self.height = h
@@ -142,13 +150,14 @@ def lamp_masks(rig):
 
 
 class Round:
-    def __init__(self):
+    def __init__(self, replay=False):
+        self.replay = replay
         self.rig = json.loads((PASSES / 'rig.json').read_text())
         states = ('Idle', 'Spin', 'Win')
         self.rooms = [read(s + '-room')[:, :, :3].copy() for s in states]
         self.arms = [read(s + '-lever') for s in states]
         self.cases = [np.pad(read(s + '-case'), ((0, 0), (0, 30), (0, 0))) for s in states]
-        self.drums = Drums(self.rig, self.cases[1])
+        self.drums = Drums(self.rig, self.cases[1], replay)
         self.banks = []
         mask = lamp_masks(self.rig)
         for bank in range(3):
@@ -189,7 +198,7 @@ class Round:
             return read('pull-%03d' % frame)
         return self.arms[0] if frame <= PULL else mix(*self.arms[1:], ease((frame-WIN)/7.2))
 
-    def payout(self, out, frame):
+    def payout(self, out, frame, opacity=1):
         if self.reference is None:
             self.reference = read('empty')[:, :, :3]
         prefix = 'drop' if frame < 272 else 'roe'
@@ -198,15 +207,21 @@ class Round:
         # Preserve the static plate away from the bead, including the shelf rail.
         change = np.abs(current - self.reference).max(axis=-1, keepdims=True)
         weight = ((change - .024) / .062).clip(0, 1)
-        patch += (current - patch) * weight
+        patch += (current - patch) * (weight * opacity)
 
     def paint(self, frame, foil=True):
+        if self.replay and frame <= PULL:
+            frame = SETTLED
+        previous_bead = 0
         if frame <= PULL:
             room, case = self.rooms[0], self.cases[0]
         elif frame < WIN:
             t = ease((frame - PULL) / 11.4)
-            room = mix(*self.rooms[:2], t)
-            case = mix(self.cases[0], self.spinning(frame), t)
+            origin = 2 if self.replay else 0
+            if self.replay:
+                previous_bead = 1 - t
+            room = mix(self.rooms[origin], self.rooms[1], t)
+            case = mix(self.cases[origin], self.spinning(frame), t)
         elif frame <= WIN + 7:
             t = ease((frame - WIN) / 7.2)
             room = mix(*self.rooms[1:], t)
@@ -225,7 +240,9 @@ class Round:
         over(out, *shift(cabinet, *translation))
         if frame > 246:
             self.payout(out, frame)
-        if foil and WIN < frame < 356:
+        elif previous_bead:
+            self.payout(out, REST, previous_bead)
+        if foil and WIN < frame < SETTLED:
             foil_pass = oiio.ImageBuf(str(PASSES / ('burst-%03d.png' % frame)))
             if not foil_pass.read():
                 raise RuntimeError(foil_pass.geterror())
@@ -239,7 +256,7 @@ class Round:
 
 
 def encode(scene):
-    work = WORK / 'Ikorsk.mp4'
+    work = WORK / ('Ikorsk-Replay.mp4' if scene.replay else 'Ikorsk.mp4')
     command = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
                '-s', f'{WIDTH}x{HEIGHT}', '-r', str(FPS), '-i', 'pipe:0', '-an',
                '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
@@ -248,8 +265,8 @@ def encode(scene):
                '-movflags', '+faststart', str(work)]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
         previous = None
-        for frame in range(FIRST, END):
-            key = 1 if frame <= 21 or 65 <= frame <= PULL else min(frame, 356)
+        for frame in range(PULL if scene.replay else FIRST, END):
+            key = 1 if frame <= 21 or 65 <= frame <= PULL else min(frame, SETTLED)
             if previous != key:
                 pixels = scene.paint(frame)
                 previous = key
@@ -259,16 +276,18 @@ def encode(scene):
         encoder.stdin.close()
         if encoder.wait() != 0:
             raise RuntimeError('Encoding failed')
-    work.replace(FILM)
-    print(FILM)
+    target = STUDIO / work.name
+    work.replace(target)
+    print(target)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--frames', type=int, nargs='+')
+    parser.add_argument('--replay', action='store_true')
     parser.add_argument('--no-foil', action='store_true', help='Omit confetti on individual proof frames.')
     args = parser.parse_args()
-    scene = Round()
+    scene = Round(args.replay)
     if args.frames:
         for i in args.frames:
             proof(WORK / ('frame-%03d.png' % i), scene.paint(i, not args.no_foil))

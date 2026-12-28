@@ -110,6 +110,33 @@ final class FridgeTests: XCTestCase {
         close(app)
     }
 
+    func testReplayFromSettledWin() async throws {
+        let app = launch()
+        open(app)
+        // Let the hint and both clips reach their actual end before replaying.
+        try await Task.sleep(for: .seconds(1.3))
+        for control in ["pullLever", "sideLever"] {
+            app.buttons[control].tap()
+            assertControls(app, enabled: false)
+            try await Task.sleep(for: .seconds(5.55))
+            XCTAssertEqual(app.images["slotMachine"].value as? String, delivered)
+            assertControls(app, enabled: true)
+        }
+        close(app)
+    }
+
+    func testResumeDuringSpin() async throws {
+        let app = launch()
+        open(app)
+        app.buttons["pullLever"].tap()
+        XCUIDevice.shared.press(.home)
+        try await Task.sleep(for: .seconds(2))
+        app.activate()
+        try await waitForState(delivered, in: app)
+        assertControls(app, enabled: true)
+        close(app)
+    }
+
     func testReopeningAfterImmediateExitAndAfterPayout() async throws {
         let app = launch()
         // On the first visit, leave as soon as the close button responds,

@@ -10,6 +10,8 @@
         A10000000000000000000002 /* Fridge */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004; };
         A10000000000000000000003 /* Fonts */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005; };
         A10000000000000000000004 /* Assets */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006; };
+        A10000000000000000000006 /* Ikorsk.mp4 */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012; };
+        A10000000000000000000007 /* Ikorsk-Replay.mp4 */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -28,6 +30,8 @@
         B10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
         B10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = folder; path = Icons; sourceTree = "<group>"; };
         B10000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = folder; path = Preview; sourceTree = "<group>"; };
+        B10000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = file; path = Ikorsk.mp4; sourceTree = "<group>"; };
+        B10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = file; path = "Ikorsk-Replay.mp4"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,11 +47,12 @@
         };
         C10000000000000000000004 = {
             isa = PBXGroup;
-            children = (C10000000000000000000001, B10000000000000000000003, B10000000000000000000004, B10000000000000000000005, B10000000000000000000006, B10000000000000000000007);
+            children = (C10000000000000000000001, B10000000000000000000003, B10000000000000000000004, C10000000000000000000006, B10000000000000000000005, B10000000000000000000006, B10000000000000000000007);
             path = OzonFresh;
             sourceTree = "<group>";
         };
         C10000000000000000000005 = {isa = PBXGroup; children = (B10000000000000000000001, B10000000000000000000002); name = Products; sourceTree = "<group>"; };
+        C10000000000000000000006 = {isa = PBXGroup; children = (B10000000000000000000012, B10000000000000000000013); name = Studio; path = Preview/Studio; sourceTree = SOURCE_ROOT; };
 /* End PBXGroup section */
 
 /* Begin PBXProject section */
@@ -121,7 +126,7 @@
         E10000000000000000000003 = {
             isa = PBXResourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004);
+            files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000006, A10000000000000000000007);
             runOnlyForDeploymentPostprocessing = 0;
         };
         E10000000000000000000006 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };

@@ -7,6 +7,7 @@ struct JackpotView: View {
     let close: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
     @State private var spin: SlotSpin?
     @State private var landed = 0
     @State private var delivered = false
@@ -14,6 +15,7 @@ struct JackpotView: View {
     @State private var nudge: Date?
 
     private var busy: Bool { spin != nil && !delivered }
+    private var canPull: Bool { active && !busy && (session.movie?.ready ?? true) }
 
     private var light: SlotLight {
         if landed == 3 { return .prize }
@@ -33,38 +35,35 @@ struct JackpotView: View {
             let w = size.width
             let center = CGPoint(x: w / 2, y: size.height * FridgeShade.focus)
             ZStack {
-                LightingPass(light: light, cabinet: false, session: session)
-                    .frame(width: w, height: w * 2.5)
-                    .position(center)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityAddTraits(.isImage)
-                    .accessibilityIdentifier("slotMachine")
-                    .accessibilityLabel("Игровой автомат Икорск")
-                    .accessibilityValue(status)
-
-                TimelineView(.animation(paused: reduced || (spin == nil && nudge == nil))) { clock in
-                    let motion = reduced ? nil : spin
-                    let time = motion?.elapsed(clock.date) ?? (delivered ? SlotSpin.finish : 0)
-                    let kick = motion?.recoil(time) ?? .zero
-                    ZStack {
-                        SlotFace(spin: motion, time: time, light: light, invitation: invitation(at: clock.date),
-                                 session: session)
-                            .frame(width: w, height: w * 0.9)
-                            .position(x: center.x + kick.width * w / 1200, y: center.y + kick.height * w / 1200)
-                        if let art = session.artwork, delivered || time >= SlotSpin.release {
-                            PrizeView(sprite: art.roe, time: delivered ? SlotSpin.finish : time)
-                                .frame(width: w, height: w * 2.5)
-                                .position(center)
-                        }
-                        FridgeShade()
-                        if motion != nil && time >= SlotSpin.jackpot {
-                            Confetti(time: time - SlotSpin.jackpot,
-                                     origin: CGPoint(x: w * 530 / 1200, y: center.y))
-                        }
+                Group {
+                    if let movie = session.movie {
+                        let midY = center.y + w * 45 / 1200
+                        StudioSurface(movie: movie)
+                            .frame(width: w, height: w * 1710 / 1200)
+                            .overlay {
+                                FridgeShade()
+                                    .frame(height: size.height)
+                                    .offset(y: size.height / 2 - midY)
+                            }
+                            .clipped()
+                            // Feather only the outer edges of the video crop into
+                            // the full camera plate. The machine stays opaque.
+                            .mask(LinearGradient(stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: 0.02),
+                                .init(color: .black, location: 0.97),
+                                .init(color: .clear, location: 1)
+                            ], startPoint: .top, endPoint: .bottom))
+                            .position(x: center.x, y: midY)
+                    } else {
+                        canvas(size: size, center: center)
                     }
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isImage)
+                .accessibilityIdentifier("slotMachine")
+                .accessibilityLabel("Игровой автомат Икорск")
+                .accessibilityValue(status)
 
                 Button(action: pull) {
                     Color.clear.contentShape(Rectangle())
@@ -73,7 +72,7 @@ struct JackpotView: View {
                 .position(x: w * 0.89, y: center.y - w * 0.09)
                 .accessibilityLabel("Рычаг автомата")
                 .accessibilityIdentifier("sideLever")
-                .disabled(busy)
+                .disabled(!canPull)
 
                 Button(action: close) {
                     Image(systemName: "xmark")
@@ -90,7 +89,7 @@ struct JackpotView: View {
 
                 Button("Дёрнуть рычаг", action: pull)
                     .buttonStyle(LeverButtonStyle())
-                    .disabled(busy)
+                    .disabled(!canPull)
                     .position(x: w / 2, y: size.height - max(safeArea.bottom + 54, size.height * 0.12))
                     .opacity(controlsVisible ? 1 : 0)
                     .accessibilityIdentifier("pullLever")
@@ -101,6 +100,9 @@ struct JackpotView: View {
             guard visible else { return }
             withAnimation(reduced ? nil : .easeOut(duration: 0.15)) { controlsVisible = true }
         }
+        .onChange(of: active && scenePhase == .active, initial: true) { _, visible in
+            session.movie?.setActive(visible)
+        }
         .accessibilityAction(.escape, close)
         .sensoryFeedback(.impact(weight: .medium), trigger: spin?.start) { _, new in new != nil }
         .sensoryFeedback(trigger: landed) { _, new in
@@ -108,11 +110,11 @@ struct JackpotView: View {
             return new > 0 ? .impact(weight: .light) : nil
         }
         .sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: delivered) { _, new in new && !reduced }
-        .task(id: spin) {
-            if let spin { try? await play(spin) }
+        .task(id: active ? spin : nil) {
+            if active, let spin { try? await play(spin) }
         }
         .task(id: active) {
-            guard active && !reduced else { return }
+            guard active && !reduced && session.movie == nil else { return }
             do {
                 try await Task.sleep(for: .milliseconds(350))
                 guard spin == nil else { return }
@@ -120,6 +122,38 @@ struct JackpotView: View {
                 try await Task.sleep(for: .milliseconds(720))
                 nudge = nil
             } catch { /* Closing cancels the invitation. */ }
+        }
+    }
+
+    private func canvas(size: CGSize, center: CGPoint) -> some View {
+        let w = size.width
+        return ZStack {
+            LightingPass(light: light, cabinet: false, session: session)
+                .frame(width: w, height: w * 2.5)
+                .position(center)
+            TimelineView(.animation(paused: reduced || (spin == nil && nudge == nil))) { clock in
+                let motion = reduced ? nil : spin
+                let time = motion?.elapsed(clock.date) ?? (delivered ? SlotSpin.finish : 0)
+                let kick = motion?.recoil(time) ?? .zero
+                ZStack {
+                    SlotFace(spin: motion, time: time, light: light, invitation: invitation(at: clock.date),
+                             session: session)
+                        .frame(width: w, height: w * 0.9)
+                        .position(x: center.x + kick.width * w / 1200, y: center.y + kick.height * w / 1200)
+                    if let art = session.artwork, delivered || time >= SlotSpin.release {
+                        PrizeView(sprite: art.roe, time: delivered ? SlotSpin.finish : time)
+                            .frame(width: w, height: w * 2.5)
+                            .position(center)
+                    }
+                    FridgeShade()
+                    if motion != nil && time >= SlotSpin.jackpot {
+                        Confetti(time: time - SlotSpin.jackpot,
+                                 origin: CGPoint(x: w * 530 / 1200, y: center.y))
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 
@@ -131,12 +165,14 @@ struct JackpotView: View {
 
     private func play(_ round: SlotSpin) async throws {
         // The warm lighting is only needed when the last drum stops.
-        if session.prize == nil {
+        let movie = session.movie
+        if movie == nil && session.prize == nil {
             let prepared = await SlotArtwork.preparePrize()
             try Task.checkCancellation()
             session.prize = prepared
         }
         func wait(until time: Double) async throws {
+            if let movie { return try await movie.wait(until: time) }
             try await Task.sleep(for: .seconds(max(0, time - round.elapsed(.now))))
             try Task.checkCancellation()
         }
@@ -152,7 +188,8 @@ struct JackpotView: View {
     }
 
     private func pull() {
-        guard !busy else { return }
+        guard canPull else { return }
+        session.movie?.pull(repeating: delivered)
         let now = Date.now
         let angle = (4 * invitation(at: now)).rounded() * 4
         spin = SlotSpin(start: now, replay: delivered, reduced: reduced, initialLever: angle / 92)
@@ -177,14 +214,18 @@ private struct LeverButtonStyle: ButtonStyle {
             .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
             .opacity(enabled ? 1 : 0.68)
             .scaleEffect(configuration.isPressed && !reduced ? 0.94 : 1)
-            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
-            .animation(.easeOut(duration: 0.16), value: enabled)
+            // Animate the press only. The video starts on release, and the
+            // button becomes available again while the confetti is moving.
+            .animation(configuration.isPressed ? .easeOut(duration: 0.09) : nil,
+                       value: configuration.isPressed)
     }
 }
 
 #Preview("Икорск") {
-    JackpotView(session: SlotSession(artwork: SlotArtwork()), active: true,
-                safeArea: .init(top: 62, leading: 0, bottom: 34, trailing: 0), close: {})
-        .preferredColorScheme(.dark)
-        .ignoresSafeArea()
+    GeometryReader { bounds in
+        FridgeGame(origin: CGPoint(x: bounds.size.width / 2, y: 205),
+                   safeArea: bounds.safeAreaInsets, dismiss: {})
+            .ignoresSafeArea()
+    }
+    .preferredColorScheme(.dark)
 }

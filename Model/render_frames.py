@@ -19,6 +19,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--part', choices=['camera', 'focus', 'lever', 'prize', 'portrait', 'all'], default='all')
 parser.add_argument('--steps', type=int, nargs='+', default=range(45))
 parser.add_argument('--metal', action='store_true')
+parser.add_argument('--studio-camera', action='store_true',
+                    help='Render the flight with the materials and lighting of Ikorsk.mp4.')
 parser.add_argument('--output', type=Path)
 args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 output = args.output.resolve() if args.output else root / ('Preview' if args.part == 'portrait' else 'OzonFresh/Fridge')
@@ -26,9 +28,18 @@ output.mkdir(exist_ok=True, parents=True)
 work = root / '.work/bake'
 work.mkdir(exist_ok=True, parents=True)
 
-scene = bpy.context.scene
+if args.studio_camera:
+    if args.part != 'camera':
+        parser.error('--studio-camera requires --part camera')
+    from types import SimpleNamespace
+    import render_stills
+    config = SimpleNamespace(width=1200, samples=24, final=False, metal=args.metal)
+    scene = render_stills.setup('Idle', config, with_confetti=False)
+    scene.render.use_border = scene.render.use_crop_to_border = False
+else:
+    scene = bpy.context.scene
 assert scene.frame_end >= 304 and scene.camera
-if args.metal:
+if args.metal and not args.studio_camera:
     prefs = bpy.context.preferences.addons['cycles'].preferences
     prefs.compute_device_type = 'METAL'
     for device in prefs.get_devices_for_type('METAL'):
@@ -78,9 +89,13 @@ def camera_pose(i):
     start = 29.58 * 36 / 239
     width = min(start, FOCUS_WIDTH * (465 * 2.5 / 138) ** (1 - t))
     height = max(414, round(312 * (402 * 2.5 / 138) ** t))
-    render.resolution_y = min(height, 1760)
+    render.resolution_y = 3000 if args.studio_camera and i == 44 else min(height, 1760)
     render.resolution_x = round(render.resolution_y * width / (FOCUS_WIDTH * 2.5))
     scene.camera.data.sensor_width = 36 * width / (start * (1.20 / start) ** t)
+    if args.studio_camera:
+        # Track the product while pulling focus from the cart to the reels.
+        distance = scene.camera.data.lens * (start * (1.20 / start) ** t) / 36
+        scene.camera.data.dof.focus_distance = distance + .065
 
 
 def camera_move():
@@ -88,8 +103,11 @@ def camera_move():
         camera_pose(i)
         name = f'camera{i:02d}'
         png = work / (name + '.png')
-        shoot(png, 48 if i == 0 else 16 if i < 15 else 14)
-        image = warm_bulbs(png)
+        samples = 48 if i == 0 else 16 if i < 15 else 14
+        if args.studio_camera and i == 44:
+            samples = 32
+        shoot(png, samples)
+        image = oiio.ImageBuf(str(png)) if args.studio_camera else warm_bulbs(png)
         if i < 15:
             assert image.write(str(output / png.name)), image.geterror()
         else:

@@ -122,6 +122,8 @@ struct FridgeGame: View {
     let safeArea: EdgeInsets
     let dismiss: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
+    @State private var movieFailed = false
     @State private var near = false
     @State private var playing = false
     @State private var frames = CameraFrames()
@@ -130,7 +132,7 @@ struct FridgeGame: View {
     var body: some View {
         ZStack {
             FridgeCamera(origin: origin, frames: frames, progress: near ? 1 : 0)
-            if session.artwork != nil {
+            if session.movie != nil || session.artwork != nil {
                 JackpotView(session: session, active: playing, safeArea: safeArea, close: close)
                     .transition(.identity)
                     .compositingGroup()
@@ -139,11 +141,22 @@ struct FridgeGame: View {
                     .accessibilityHidden(!playing)
             }
         }
-        .task {
+        .task(id: reduceMotion || dimFlashes || movieFailed) {
+            session.clear()
+            // A baked movie cannot shorten the spin or disable flashing bulbs.
+            if !reduceMotion && !dimFlashes && !movieFailed, let movie = StudioMovie() {
+                session.movie = movie
+                await movie.prepare()
+                return
+            }
             let prepared = await SlotArtwork.prepare()
             guard !Task.isCancelled else { return }
             session.artwork = prepared
         }
+        .onChange(of: session.movie?.failed) { _, failed in
+            if failed == true { movieFailed = true }
+        }
+        .onDisappear { session.clear() }
         .onAppear {
             if !reduceMotion { frames.prepare(from: 0, step: 1) }
             // Spread the 45 poses over the flight instead of racing through the middle.

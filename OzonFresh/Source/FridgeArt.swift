@@ -51,10 +51,11 @@ final class SlotArtwork: Sendable {
     }
 }
 
-/// SwiftUI can retain drawing commands until the next tap. The commands
-/// read through this session so that closing immediately releases the atlases.
+/// A visit uses either the studio players or the accessible Canvas renderer.
+/// Release their resources as soon as the game fades out.
 @MainActor @Observable
 final class SlotSession {
+    var movie: StudioMovie?
     var artwork: SlotArtwork?
     var prize: SlotArtwork.Plate?
 
@@ -63,6 +64,8 @@ final class SlotSession {
     }
 
     func clear() {
+        movie?.clear()
+        movie = nil
         artwork = nil
         prize = nil
     }
