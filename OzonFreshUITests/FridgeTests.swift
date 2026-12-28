@@ -63,7 +63,7 @@ final class FridgeTests: XCTestCase {
         let dismiss = app.buttons["closePromo"]
         XCTAssertTrue(dismiss.waitForExistence(timeout: 7))
         XCTAssertTrue(dismiss.wait(for: \.isHittable, toEqual: true, timeout: 2))
-        XCTAssertEqual(app.staticTexts["promoCode"].value as? String, "IKOROCHKA")
+        XCTAssertEqual(app.buttons["copyPromo"].value as? String, "IKOROCHKA")
         XCTAssertFalse(app.images["slotMachine"].exists)
         XCTAssertFalse(app.buttons["sideLever"].exists)
         XCTAssertFalse(app.buttons["closeFridge"].exists)
@@ -123,6 +123,11 @@ final class FridgeTests: XCTestCase {
         waitForPromo(app)
         // Let the burst finish before dismissing the promo and checking the prize.
         try await Task.sleep(for: .seconds(2.3))
+        capture("07-PromoField")
+        let field = app.buttons["copyPromo"]
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        XCTAssertEqual(field.label, "Скопировано")
+        XCTAssertTrue(field.wait(for: \.label, toEqual: "Скопировать промокод", timeout: 3))
         dismissPromo(app)
         capture("07-Settled")
         close(app)

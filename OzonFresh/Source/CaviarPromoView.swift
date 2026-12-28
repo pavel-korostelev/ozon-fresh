@@ -25,28 +25,14 @@ struct CaviarPromoView: View {
             .accessibilityLabel("Скидка 67 процентов на красную икру в Ozon Fresh")
             .accessibilityAddTraits(.isHeader)
 
-            Text(code)
-                .font(Fresh.type(24, weight: 750))
-                .tracking(1.5)
-                .frame(maxWidth: .infinity, minHeight: 58)
-                .background(.white.opacity(0.06), in: .rect(cornerRadius: 16))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                }
-                .accessibilityLabel("Промокод")
-                .accessibilityValue(Text(code).speechSpellsOutCharacters())
-                .accessibilityIdentifier("promoCode")
-                .padding(.top, 24)
-
             TimelineView(.periodic(from: .now, by: 1)) { clock in
                 let seconds = max(0, Int(ceil(deadline.timeIntervalSince(clock.date))))
                 VStack(spacing: 14) {
-                    copyButton(expired: seconds == 0)
+                    promoField(expired: seconds == 0)
                     countdown(seconds)
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, 24)
         }
         .foregroundStyle(Fresh.primary)
         .padding(.horizontal, 22)
@@ -96,20 +82,35 @@ struct CaviarPromoView: View {
         .accessibilityHidden(true)
     }
 
-    private func copyButton(expired: Bool) -> some View {
+    private func promoField(expired: Bool) -> some View {
         Button {
             guard deadline > .now else { return }
             UIPasteboard.general.string = code
             copied = true
         } label: {
-            Label(copied ? "Скопировано" : "Скопировать промокод",
-                  systemImage: copied ? "checkmark" : "doc.on.doc")
-                .font(Fresh.type(17, weight: 650))
-                .foregroundStyle(Fresh.backdrop)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .background(Fresh.aqua, in: .rect(cornerRadius: 16))
+            Text(code)
+                .font(Fresh.type(24, weight: 750))
+                .tracking(1.5)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 48)
+                .frame(maxWidth: .infinity, minHeight: 58)
+                .overlay(alignment: .trailing) {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(copied ? Fresh.aqua : Fresh.primary)
+                        .frame(width: 56)
+                }
+                .background(.white.opacity(0.06), in: .rect(cornerRadius: 16))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                }
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(copied ? "Скопировано" : "Скопировать промокод")
+        .accessibilityValue(Text(code).speechSpellsOutCharacters())
         .accessibilityIdentifier("copyPromo")
         .disabled(expired)
         .opacity(expired ? 0.4 : 1)
