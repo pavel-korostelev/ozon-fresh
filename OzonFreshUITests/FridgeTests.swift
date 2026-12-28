@@ -59,6 +59,23 @@ final class FridgeTests: XCTestCase {
         XCTAssertEqual(app.buttons["fridge"].value as? String, "Приоткрыт")
     }
 
+    private func waitForPromo(_ app: XCUIApplication) {
+        let dismiss = app.buttons["closePromo"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 7))
+        XCTAssertTrue(dismiss.wait(for: \.isHittable, toEqual: true, timeout: 2))
+        XCTAssertEqual(app.staticTexts["promoCode"].value as? String, "IKOROCHKA")
+        XCTAssertFalse(app.images["slotMachine"].exists)
+        XCTAssertFalse(app.buttons["sideLever"].exists)
+        XCTAssertFalse(app.buttons["closeFridge"].exists)
+    }
+
+    private func dismissPromo(_ app: XCUIApplication) {
+        app.buttons["closePromo"].tap()
+        XCTAssertTrue(app.buttons["closePromo"].waitForNonExistence(timeout: 2))
+        XCTAssertEqual(app.images["slotMachine"].value as? String, delivered)
+        assertControls(app, enabled: true)
+    }
+
     func testCaviarJackpot() async throws {
         let app = launch()
         capture("01-Cart")
@@ -74,15 +91,26 @@ final class FridgeTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(360))
         capture("04-Jackpot")
         try await waitForState(delivered, in: app)
-        assertControls(app, enabled: true)
         capture("04-OneBead")
+        waitForPromo(app)
+        capture("04-Promo")
+        let timer = app.descendants(matching: .any)["promoTimer"]
+        let initialTime = timer.label
+        let copy = app.buttons["copyPromo"]
+        copy.tap()
+        XCTAssertEqual(copy.label, "Скопировано")
+        capture("04-Copied")
+        try await Task.sleep(for: .seconds(1.1))
+        XCTAssertNotEqual(timer.label, initialTime)
+        dismissPromo(app)
         app.buttons["sideLever"].tap()
         assertControls(app, enabled: false)
         try await waitForState(winningRow, in: app)
         assertControls(app, enabled: false)
         try await waitForState(delivered, in: app)
-        assertControls(app, enabled: true)
         capture("05-Replay")
+        waitForPromo(app)
+        dismissPromo(app)
         close(app)
         capture("06-Returned")
     }
@@ -94,8 +122,8 @@ final class FridgeTests: XCTestCase {
         app.buttons["pullLever"].tap()
         // The row and the single bead must persist after confetti ends at 4.65 s.
         try await Task.sleep(for: .seconds(5))
-        XCTAssertEqual(app.images["slotMachine"].value as? String, delivered)
-        assertControls(app, enabled: true)
+        waitForPromo(app)
+        dismissPromo(app)
         capture("07-Settled")
         close(app)
     }
@@ -119,8 +147,8 @@ final class FridgeTests: XCTestCase {
             app.buttons[control].tap()
             assertControls(app, enabled: false)
             try await Task.sleep(for: .seconds(5.55))
-            XCTAssertEqual(app.images["slotMachine"].value as? String, delivered)
-            assertControls(app, enabled: true)
+            waitForPromo(app)
+            dismissPromo(app)
         }
         close(app)
     }
@@ -133,7 +161,8 @@ final class FridgeTests: XCTestCase {
         try await Task.sleep(for: .seconds(2))
         app.activate()
         try await waitForState(delivered, in: app)
-        assertControls(app, enabled: true)
+        waitForPromo(app)
+        dismissPromo(app)
         close(app)
     }
 
@@ -151,6 +180,8 @@ final class FridgeTests: XCTestCase {
         assertControls(app, enabled: true)
         app.buttons["pullLever"].tap()
         try await waitForState(delivered, in: app)
+        waitForPromo(app)
+        dismissPromo(app)
         close(app)
 
         open(app)

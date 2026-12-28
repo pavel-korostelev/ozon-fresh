@@ -11,11 +11,13 @@ struct JackpotView: View {
     @State private var spin: SlotSpin?
     @State private var landed = 0
     @State private var delivered = false
+    @State private var promoDeadline: Date?
     @State private var controlsVisible = false
     @State private var nudge: Date?
 
-    private var busy: Bool { spin != nil && !delivered }
-    private var canPull: Bool { active && !busy && (session.movie?.ready ?? true) }
+    private var canPull: Bool {
+        active && spin == nil && promoDeadline == nil && (session.movie?.ready ?? true)
+    }
 
     private var light: SlotLight {
         landed == 3 ? .prize : .idle
@@ -24,7 +26,7 @@ struct JackpotView: View {
     private var status: String {
         if delivered { return "Три банки красной икры. На бутерброде одна икринка" }
         if landed == 3 { return "Три банки красной икры" }
-        if busy { return "Вращение. Остановилось барабанов: \(landed)" }
+        if spin != nil { return "Вращение. Остановилось барабанов: \(landed)" }
         return "Вишня, лимон, морковь"
     }
 
@@ -58,43 +60,57 @@ struct JackpotView: View {
                         canvas(size: size, center: center)
                     }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityAddTraits(.isImage)
-                .accessibilityIdentifier("slotMachine")
-                .accessibilityLabel("Игровой автомат Икорск")
-                .accessibilityValue(status)
+                .accessibilityHidden(true)
 
-                Button(action: pull) {
-                    Color.clear.contentShape(Rectangle())
-                }
-                .frame(width: w * 0.17, height: w * 0.48)
-                .position(x: w * 0.89, y: center.y - w * 0.09)
-                .accessibilityLabel("Рычаг автомата")
-                .accessibilityIdentifier("sideLever")
-                .disabled(!canPull)
+                if let promoDeadline {
+                    Color.black.opacity(0.58)
+                        .ignoresSafeArea()
+                        .onTapGesture(perform: dismissPromo)
+                        .accessibilityHidden(true)
+                    CaviarPromoView(deadline: promoDeadline, dismiss: dismissPromo)
+                        .padding(.horizontal, 20)
+                        .transition(reduced ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+                } else if controlsVisible {
+                    // Describe the scene only while its controls are available.
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityAddTraits(.isImage)
+                        .accessibilityIdentifier("slotMachine")
+                        .accessibilityLabel("Игровой автомат Икорск")
+                        .accessibilityValue(status)
 
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(Fresh.primary)
-                        .frame(width: 44, height: 44)
-                        .glassEffect(.regular.tint(.black.opacity(0.18)), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .position(x: w - 34, y: max(22, safeArea.top) + 26)
-                .opacity(controlsVisible ? 1 : 0)
-                .accessibilityLabel("Вернуться в корзину")
-                .accessibilityIdentifier("closeFridge")
-
-                Button("Дёрнуть рычаг", action: pull)
-                    .buttonStyle(LeverButtonStyle())
+                    Button(action: pull) {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .frame(width: w * 0.17, height: w * 0.48)
+                    .position(x: w * 0.89, y: center.y - w * 0.09)
+                    .accessibilityLabel("Рычаг автомата")
+                    .accessibilityIdentifier("sideLever")
                     .disabled(!canPull)
-                    .position(x: w / 2, y: size.height - max(safeArea.bottom + 54, size.height * 0.12))
-                    .opacity(controlsVisible ? 1 : 0)
-                    .accessibilityIdentifier("pullLever")
+
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(Fresh.primary)
+                            .frame(width: 44, height: 44)
+                            .glassEffect(.regular.tint(.black.opacity(0.18)), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .position(x: w - 34, y: max(22, safeArea.top) + 26)
+                    .accessibilityLabel("Вернуться в корзину")
+                    .accessibilityIdentifier("closeFridge")
+
+                    Button("Дёрнуть рычаг", action: pull)
+                        .buttonStyle(LeverButtonStyle())
+                        .disabled(!canPull)
+                        .position(x: w / 2, y: size.height - max(safeArea.bottom + 54, size.height * 0.12))
+                        .accessibilityIdentifier("pullLever")
+                }
             }
             .clipped()
         }
+        .accessibilityAction(.escape, promoDeadline == nil ? close : dismissPromo)
         .onChange(of: active, initial: true) { _, visible in
             guard visible else { return }
             withAnimation(reduced ? nil : .easeOut(duration: 0.15)) { controlsVisible = true }
@@ -102,7 +118,6 @@ struct JackpotView: View {
         .onChange(of: active && scenePhase == .active, initial: true) { _, visible in
             session.movie?.setActive(visible)
         }
-        .accessibilityAction(.escape, close)
         .sensoryFeedback(.impact(weight: .medium), trigger: spin?.start) { _, new in new != nil }
         .sensoryFeedback(trigger: landed) { _, new in
             if new == 3 { return .success }
@@ -182,8 +197,22 @@ struct JackpotView: View {
         if !round.reduced { try await wait(until: SlotSpin.delivered) }
         delivered = true
         AccessibilityNotification.Announcement(status).post()
-        if !round.reduced { try await wait(until: SlotSpin.finish) }
+        // Leave the bead visible for the same beat even on the shortened spin.
+        if round.reduced {
+            try await Task.sleep(for: .seconds(SlotSpin.finish - SlotSpin.delivered))
+        } else {
+            try await wait(until: SlotSpin.finish)
+        }
         spin = nil
+        withAnimation(reduced ? nil : .spring(duration: 0.36, bounce: 0.18)) {
+            promoDeadline = Date.now.addingTimeInterval(CaviarPromoView.duration)
+        }
+    }
+
+    private func dismissPromo() {
+        withAnimation(reduced ? nil : .easeOut(duration: 0.18)) {
+            promoDeadline = nil
+        }
     }
 
     private func pull() {
@@ -213,8 +242,7 @@ private struct LeverButtonStyle: ButtonStyle {
             .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
             .opacity(enabled ? 1 : 0.68)
             .scaleEffect(configuration.isPressed && !reduced ? 0.94 : 1)
-            // Animate the press only. The video starts on release, and the
-            // button becomes available again while the confetti is moving.
+            // Animate the press only. The video starts on release.
             .animation(configuration.isPressed ? .easeOut(duration: 0.09) : nil,
                        value: configuration.isPressed)
     }
