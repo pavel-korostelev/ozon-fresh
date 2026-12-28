@@ -478,7 +478,7 @@ def composite(scene):
     tree.links.new(glow.outputs['Image'], output.inputs[0])
 
 
-def shoot(state, args):
+def setup(state, args, *, with_confetti=True):
     bpy.ops.wm.open_mainfile(filepath=str(MODEL), use_scripts=False)
     scene = bpy.context.scene
     scene.frame_set(STATES[state])
@@ -535,9 +535,15 @@ def shoot(state, args):
     glazing(state)
     trim()
     practicals(state)
-    if state == 'Win':
+    if state == 'Win' and with_confetti:
         confetti()
     composite(scene)
+    return scene
+
+
+def shoot(state, args):
+    scene = setup(state, args)
+    render = scene.render
     render.filepath = str(args.folder / (state + '.png'))
     print('Rendering', state, scene.frame_current, render.filepath, flush=True)
     bpy.ops.render.render(write_still=True)
