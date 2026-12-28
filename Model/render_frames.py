@@ -1,6 +1,7 @@
 """Export the camera move, unprinted drums and lever poses from FreshFridge.blend."""
 import argparse
-from math import radians
+import json
+from math import atan2, radians
 from pathlib import Path
 import sys
 
@@ -11,9 +12,10 @@ import OpenImageIO as oiio
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'Model'))
 from jackpot import FOCUS_WIDTH
+from bpy_extras.object_utils import world_to_camera_view
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--part', choices=['camera', 'focus', 'lever', 'all'], default='all')
+parser.add_argument('--part', choices=['camera', 'focus', 'lever', 'prize', 'all'], default='all')
 parser.add_argument('--steps', type=int, nargs='+', default=range(45))
 parser.add_argument('--metal', action='store_true')
 parser.add_argument('--output', type=Path, default=root / 'OzonFresh/Fridge')
@@ -24,7 +26,7 @@ work = root / '.work/bake'
 work.mkdir(exist_ok=True, parents=True)
 
 scene = bpy.context.scene
-assert scene.frame_end >= 217 and scene.camera
+assert scene.frame_end >= 304 and scene.camera
 if args.metal:
     prefs = bpy.context.preferences.addons['cycles'].preferences
     prefs.compute_device_type = 'METAL'
@@ -92,39 +94,107 @@ def focus():
     scene.frame_set(73)
     scene.camera.data.sensor_width = 36 * FOCUS_WIDTH / 1.20
     render.resolution_x, render.resolution_y = 1200, 3000
-    # Export the exact ink used in Blender, then render clean paper under the
-    # same studio lighting. SwiftUI prints onto the paper at playback time.
     (output / 'Reel.png').write_bytes(atlas.image.packed_file.data)
     white = bpy.data.images.new('Clean paper', width=4, height=4)
     white.generated_color = (1, 1, 1, 1)
     atlas.image = white
-    if args.part != 'lever':
-        png = work / 'focus.png'
-        shoot(png, 48)
-        save_jpeg(output / 'focus.jpg', rgb(png), 97)
+
+
+# Render all the plates through the same lens. Restrict primary camera rays
+# only, so occlusion, bounced light and reflections stay in every pass.
+geometry = {ob for ob in scene.objects if ob.type in ('MESH', 'FONT') and not ob.hide_render}
+machine = {ob for group in scene.collection.children if group.name[:2] in ('05','06','07','08')
+           for ob in group.objects if ob in geometry}
+handle = scene.objects['LEVER  •  animate X']
+arm = set(handle.children)
+roe = scene.objects['Prize • salmon roe']
+prize = {roe, *roe.children_recursive}
+
+
+def show(objects):
+    for ob in geometry:
+        ob.visible_camera = ob in objects
+
+
+def crop(left, top, width, height):
+    render.use_border = render.use_crop_to_border = True
+    render.border_min_x, render.border_max_x = left / 1200, (left+width) / 1200
+    render.border_min_y, render.border_max_y = (3000-top-height)/3000, (3000-top)/3000
+
+
+def plates():
+    for frame, name in [(73, 'focus'), (135, 'spin'), (244, 'win')]:
+        scene.frame_set(frame)
+        render.use_border = render.use_crop_to_border = False
+        show(geometry - machine - prize)
+        png = work / (name + '.png')
+        shoot(png, 32)
+        save_jpeg(output / (name + '.jpg'), rgb(png), 96)
+
+        crop(0, 960, 1200, 1080)
+        show(machine - arm)
+        shoot(output / (name + '-machine.png'), 40)
 
 
 def lever():
-    # Only the right fifth of the shot moves. The 5 x 4 contact sheet also
-    # contains its moving reflections and cast shadow on the fridge wall.
-    render.use_border = render.use_crop_to_border = True
-    render.border_min_x, render.border_max_x = .8, 1
-    render.border_min_y, render.border_max_y = .4, .6
-    handle = scene.objects['LEVER  •  animate X']
+    # One independent arm throughout the lighting transitions, even on replay.
+    crop(960, 1080, 240, 720)
+    show(arm)
     handle.animation_data_clear()
     poses = []
-    for i in range(20):
-        handle.rotation_euler.x = radians(12 + 92 * i / 19)
+    angles = [(135, 12 + 92 * i / 18) for i in range(19)]
+    angles.extend((73, 12 + 4*i) for i in range(5))
+    angles.append((244, 12))
+    for i, (frame, angle) in enumerate(angles):
+        scene.frame_set(frame)
+        handle.rotation_euler.x = radians(angle)
         png = work / f'lever{i:02d}.png'
-        shoot(png, 30)
-        poses.append(rgb(png))
-    assert poses[0].shape == (600, 240, 3), poses[0].shape
-    save_jpeg(output / 'lever.jpg', np.vstack([np.hstack(poses[i:i+5]) for i in range(0, 20, 5)]), 96)
+        shoot(png, 24)
+        poses.append(oiio.ImageBuf(str(png)).get_pixels(oiio.UINT8))
+    assert poses[0].shape == (720, 240, 4), poses[0].shape
+    sheet = np.vstack([np.hstack(poses[i:i+5]) for i in range(0, 25, 5)])
+    buf = oiio.ImageBuf(sheet)
+    assert buf.write(str(output / 'lever.png')), buf.geterror()
+
+
+def project(point):
+    pos = world_to_camera_view(scene, scene.camera, point)
+    return [round(1200*pos.x, 3), round(3000*(1-pos.y), 3)]
+
+
+def motion():
+    # Transfer the actual Blender trajectory, including both bounces and the
+    # slight change of apparent size as the bead travels away from the viewer.
+    render.use_border = render.use_crop_to_border = False
+    scene.frame_set(73)
+    bulbs = sorted((ob for ob in machine if ob.name.startswith(('Bulb • amber','Bulb • pearl'))),
+                   key=lambda ob: ob.name)
+    lights = [project(ob.matrix_world.translation) for ob in bulbs]
+    lights.sort(key=lambda p: atan2(p[1]-1500, p[0]-530))
+    flight = []
+    for frame in range(246, 305):
+        scene.frame_set(frame)
+        p = roe.matrix_world.translation
+        factor = scene.camera.data.lens * 1200 / (scene.camera.data.sensor_width * (p.y-scene.camera.location.y))
+        x, y = project(p)
+        flight.append(dict(x=x, y=y, width=round(roe.dimensions.x*factor,3),
+                           height=round(roe.dimensions.z*factor,3)))
+    (output / 'motion.json').write_text(json.dumps(dict(bulbs=lights, flight=flight), indent=1) + '\n')
+    # Centre a transparent high resolution crop on the final resting position.
+    show(prize)
+    cx, cy = flight[-1]['x'], flight[-1]['y']
+    crop(round(cx)-48, round(cy)-48, 96, 96)
+    render.resolution_x, render.resolution_y = 3600, 9000
+    shoot(output / 'roe.png', 48)
 
 
 if args.part in ('camera', 'all'):
     camera_move()
-if args.part in ('focus', 'lever', 'all'):
+if args.part != 'camera':
     focus()
-if args.part in ('lever', 'all'):
-    lever()
+    if args.part in ('focus', 'all'):
+        plates()
+    if args.part in ('lever', 'all'):
+        lever()
+    if args.part in ('prize', 'all'):
+        motion()

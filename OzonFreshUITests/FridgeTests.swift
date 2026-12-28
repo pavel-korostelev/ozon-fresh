@@ -2,6 +2,9 @@ import XCTest
 
 @MainActor
 final class FridgeTests: XCTestCase {
+    private let winningRow = "Три банки красной икры"
+    private let delivered = "Три банки красной икры. На бутерброде одна икринка"
+
     private func launch() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -22,19 +25,31 @@ final class FridgeTests: XCTestCase {
         XCTAssertEqual(fridge.value as? String, "Приоткрыт")
         fridge.tap()
         let button = app.buttons["pullLever"]
+        XCTAssertTrue(button.waitForExistence(timeout: 6))
         // The button enters the accessibility tree before its fade-in finishes.
-        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 3))
         XCTAssertEqual(button.label, "Дёрнуть рычаг")
         XCTAssertFalse(fridge.exists)
+        XCTAssertEqual(app.images["slotMachine"].label, "Игровой автомат Икорск")
         XCTAssertEqual(app.images["slotMachine"].value as? String, "Вишня, лимон, морковь")
     }
 
-    private func waitForJackpot(_ app: XCUIApplication) {
-        let result = app.images["slotMachine"]
-        let predicate = NSPredicate(format: "value == %@", "Джекпот! Три банки красной икры")
-        let state = XCTNSPredicateExpectation(predicate: predicate, object: result)
-        XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: 6), .completed)
-        XCTAssertTrue(app.buttons["pullLever"].isEnabled)
+    private func assertControls(_ app: XCUIApplication, enabled: Bool) {
+        XCTAssertEqual(app.buttons["pullLever"].isEnabled, enabled)
+        XCTAssertEqual(app.buttons["sideLever"].isEnabled, enabled)
+    }
+
+    private func waitForState(_ expected: String, in app: XCUIApplication) async throws {
+        // The row wins before the bead arrives. Observe the actual transition
+        // rather than timing a screenshot from the start of the button tap.
+        let machine = app.images["slotMachine"]
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(6)
+        while clock.now < deadline {
+            if machine.value as? String == expected { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(machine.value as? String, expected)
     }
 
     private func close(_ app: XCUIApplication) {
@@ -50,15 +65,23 @@ final class FridgeTests: XCTestCase {
         open(app)
         capture("02-Open")
         app.buttons["pullLever"].tap()
-        XCTAssertFalse(app.buttons["pullLever"].isEnabled)
-        XCTAssertFalse(app.buttons["sideLever"].isEnabled)
+        capture("03-Pull")
+        assertControls(app, enabled: false)
         try await Task.sleep(for: .milliseconds(410))
         capture("03-Spin")
-        waitForJackpot(app)
+        try await waitForState(winningRow, in: app)
+        assertControls(app, enabled: false)
+        try await Task.sleep(for: .milliseconds(360))
         capture("04-Jackpot")
+        try await waitForState(delivered, in: app)
+        assertControls(app, enabled: true)
+        capture("04-OneBead")
         app.buttons["sideLever"].tap()
-        XCTAssertFalse(app.buttons["pullLever"].isEnabled)
-        waitForJackpot(app)
+        assertControls(app, enabled: false)
+        try await waitForState(winningRow, in: app)
+        assertControls(app, enabled: false)
+        try await waitForState(delivered, in: app)
+        assertControls(app, enabled: true)
         capture("05-Replay")
         close(app)
         capture("06-Returned")
@@ -69,11 +92,10 @@ final class FridgeTests: XCTestCase {
         open(app)
         try await Task.sleep(for: .milliseconds(920))
         app.buttons["pullLever"].tap()
-        // The effect ends after 4.65 seconds. The winning row must still be
-        // displayed when the animation clock has stopped.
+        // The row and the single bead must persist after confetti ends at 4.65 s.
         try await Task.sleep(for: .seconds(5))
-        XCTAssertEqual(app.images["slotMachine"].value as? String, "Джекпот! Три банки красной икры")
-        XCTAssertTrue(app.buttons["pullLever"].isEnabled)
+        XCTAssertEqual(app.images["slotMachine"].value as? String, delivered)
+        assertControls(app, enabled: true)
         capture("07-Settled")
         close(app)
     }
@@ -84,8 +106,7 @@ final class FridgeTests: XCTestCase {
         app.buttons["pullLever"].tap()
         close(app)
         open(app)
-        XCTAssertTrue(app.buttons["pullLever"].isEnabled)
-        XCTAssertEqual(app.images["slotMachine"].value as? String, "Вишня, лимон, морковь")
+        assertControls(app, enabled: true)
         close(app)
     }
 

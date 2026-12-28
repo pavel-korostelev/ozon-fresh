@@ -10,6 +10,8 @@ import argparse
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'Model'))
 import jackpot
+import butter
+import ikorsk
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--frames', nargs='+', type=int, default=[])
@@ -27,6 +29,7 @@ scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_mode = 'RGBA'
 scene.render.image_settings.color_depth = '8'
 scene.render.image_settings.compression = 55
+scene.render.use_stamp_filename = False
 scene.render.fps = 60
 scene.render.use_persistent_data = True
 scene.cycles.samples = args.samples
@@ -62,8 +65,8 @@ door_paint = surface('Lagoon • door lacquer','1CA3A1',.39,.09,.16)
 feet = surface('Rubber • pads','398586')
 grooves = surface('Vents • recess','247B7D')
 rim = surface('Porcelain • seal','F9F9FD',.32)
-liner = surface('Warm white • cavity','F2EEED',.48,glow=.102)
-shelf = surface('Wire • white powder coat','FFFCF7',.27,.08,glow=.15)
+liner = surface('Porcelain • cavity','B9CFDF',.36,glow=.023)
+shelf = surface('Wire • white powder coat','E6F3FF',.27,.10,glow=.053)
 steel = surface('Chrome • cool lilac','CBC8DB',.425,.53,.12)
 dark = surface('Dark gasket','2F5261',.47,.02)
 trim = surface('Brushed aluminium','B6B8C9',.28,.48)
@@ -180,8 +183,7 @@ shell = loft('Soft corner shell + recessed liner',[
 ], [mint, dark, rim, liner],body)
 
 # Height and remaining liner brightness under each rack, bottom to top.
-# The overhead lamp washes out the upper gaps most at the app's display size.
-shelf_levels = ((.757, .965), (1.004, .85), (1.714, .75))
+shelf_levels = ((.711, .75), (1.022, .64))
 
 def shade_liner():
     # Soft shadows on the walls seen through the wires. Keep them in cabinet
@@ -246,7 +248,7 @@ for vertex in fruit.data.vertices:
         vertex.co.x = -abs(x)**.69
         vertex.co.z = -abs(z)**.69
 oval('Fresh • leaf',(-.283,-.433,.606),(.035,.014,.083),rose,roll=-.77)
-box('LED strip',(0,-.156,1.994),(.69,.155,.024),.012,lamp)
+box('LED strip',(0,-.189,1.989),(.63,.159,.024),.012,lamp)
 
 # Rotation at the outer right corner keeps the door and the shelves clear.
 pivot = bpy.data.objects.new('HINGE  •  animate Z',None)
@@ -290,12 +292,12 @@ def light(name,pos,target,power,diameter,color):
 light('Softbox • left',(-4.1,-1.5,3.47),(0,0,1),237,4.48,(.93,1,1))
 light('Softbox • top',(.22,.96,4.4),(0,0,.9),61,4.15,(.81,.95,1))
 light('Bounce card',(.7,-4.8,2.35),(0,0,1),108,4,(1,.86,.90))
-# A soft pool of light on the liner, just above the upper wire shelf.
-ceiling_light = light('Inside • warm glow',(.204,.288,1.911),(.204,.416,1.742),.39,.064,(1,.89,.805))
-ceiling_light.data.spread = radians(60)
-light('Inside • fill',(-.24,-.72,1.20),(.01,.3,1.02),1.22,.75,(1,.89,.83))
 base = shelf_levels[1][0] + .011
 jackpot.build(scene, base, collection, surface, place, bevel, box, cylinder, oval, light)
+serving = collection('09   Buttered bread and prize')
+contact = butter.build(serving, shelf_levels[0][0]+.011, surface)
+ikorsk.payout(serving, base, contact, surface, oval)
+ikorsk.lighting(light, sky, lamp, liner, base)
 camera = bpy.data.objects.new('Product • telephoto',bpy.data.cameras.new('Fridge lens'))
 studio.objects.link(camera)
 camera.data.type='PERSP'
@@ -305,7 +307,7 @@ center = Vector((.076*cos(yaw),-.076*sin(yaw),1.067))
 camera.location=center + Vector((-sin(yaw)*cos(tilt),-cos(yaw)*cos(tilt),sin(tilt)))*29.58
 point_at(camera,center)
 scene.camera = camera
-scene.frame_start,scene.frame_end = 1,245
+scene.frame_start,scene.frame_end = 1,340
 for frame,angle in [(1,0),(28,40.5),(73,108)]:
     pivot.rotation_euler.z=radians(angle)
     pivot.keyframe_insert(data_path='rotation_euler',index=2,frame=frame)
@@ -325,10 +327,10 @@ for i in range(46):
     # This aligns the last camera plate with the live drum windows.
     u = max(0, min(1, (i - 35) / 9))
     travel = min(1, (i + u*u*(1 + 11*(1-u))) / 45)
-    distance = 29.58 * (3.04 / 29.58) ** travel
+    distance = 29.58 * (jackpot.FOCUS_DISTANCE / 29.58) ** travel
     framing = 29.58 * 36 / 239
     width = framing * (1.20 / framing) ** t
-    target = center.lerp(Vector((0, jackpot.REEL_FRONT, base + jackpot.PAYLINE + .031)), travel)
+    target = center.lerp(Vector((0, jackpot.REEL_FRONT, base + jackpot.PAYLINE)), travel)
     a, b = yaw * (1-travel), tilt * (1-travel)
     camera.location = target + Vector((-sin(a)*cos(b), -cos(a)*cos(b), sin(b))) * distance
     point_at(camera, target)
@@ -339,6 +341,11 @@ for i in range(46):
 for key, label in zip(jackpot.STOP_FRAMES, ['First tin', 'Second tin', 'Jackpot!']):
     scene.timeline_markers.new(label, frame=key)
 scene.timeline_markers.new('Pull', frame=85)
+scene.timeline_markers.new('Carrot pause', frame=181)
+scene.timeline_markers.new('Payout', frame=247)
+scene.timeline_markers.new('On the butter', frame=276)
+scene.timeline_markers.new('Settled', frame=304)
+scene.render.resolution_x, scene.render.resolution_y = 840, 1560
 scene.frame_set(73)
 bpy.ops.object.select_all(action='DESELECT')
 machine = scene.objects['JACKPOT  •  move machine']

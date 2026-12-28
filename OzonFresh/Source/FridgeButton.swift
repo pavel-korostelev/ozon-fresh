@@ -87,7 +87,7 @@ private struct FridgeCamera: View, Animatable {
                 Fresh.panel.opacity(min(1, p * 3.4))
                 FridgePose(index: index, height: height)
                     .position(x: origin.x + (size.width * 0.5 - origin.x) * p,
-                              y: origin.y + (size.height * 0.48 - origin.y) * p)
+                              y: origin.y + (size.height * FridgeShade.focus - origin.y) * p)
                 FridgeShade().opacity(max(0, (p - 0.5) * 2))
             }
             .clipped()
@@ -97,15 +97,17 @@ private struct FridgeCamera: View, Animatable {
 }
 
 struct FridgeShade: View {
+    static let focus: CGFloat = 0.448
+
     var body: some View {
         LinearGradient(stops: [
             .init(color: Fresh.panel, location: 0),
-            .init(color: Fresh.panel.opacity(0.90), location: 0.105),
-            .init(color: Fresh.panel.opacity(0.14), location: 0.263),
-            .init(color: .clear, location: 0.335),
-            .init(color: .clear, location: 0.62),
-            .init(color: Fresh.panel.opacity(0.52), location: 0.74),
-            .init(color: Fresh.panel.opacity(0.93), location: 0.89),
+            .init(color: Fresh.panel.opacity(0.82), location: 0.111),
+            .init(color: .clear, location: 0.221),
+            .init(color: .clear, location: 0.744),
+            .init(color: Fresh.panel.opacity(0.19), location: 0.777),
+            .init(color: Fresh.panel.opacity(0.89), location: 0.834),
+            .init(color: Fresh.panel.opacity(0.99), location: 0.898),
             .init(color: Fresh.panel, location: 1)
         ], startPoint: .top, endPoint: .bottom)
         .allowsHitTesting(false)

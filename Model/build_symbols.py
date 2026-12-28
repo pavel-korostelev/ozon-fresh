@@ -267,7 +267,8 @@ def avocado():
     tilt(27)
 
 
-symbols = [caviar, lemon, carrot, cherries, eggplant, pear, strawberry, avocado]
+# The carrot immediately precedes the winning tin on the final reel.
+symbols = [caviar, lemon, avocado, cherries, eggplant, pear, strawberry, carrot]
 for build in symbols:
     if args.only and build.__name__ not in args.only:
         continue

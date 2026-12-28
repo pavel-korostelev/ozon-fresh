@@ -1,43 +1,5 @@
 import SwiftUI
 
-/// Match the mechanical stops in the 60 fps Blender scene, measured from frame 73.
-struct SlotSpin: Equatable {
-    static let stops = [1.60, 2.00, 2.40]
-    static let initial = [3, 1, 2]
-    static let jackpot = stops[2]
-
-    let start: Date
-    let replay: Bool
-    let reduced: Bool
-
-    func elapsed(_ date: Date) -> TimeInterval {
-        max(0, date.timeIntervalSince(start))
-    }
-
-    func lever(_ time: Double) -> Int {
-        let position = min(1, max(0, min(time / 0.2, (0.55 - time) / 0.30)))
-        return Int((19 * position * position * (3 - 2 * position)).rounded())
-    }
-
-    /// Unwrapped symbol index. Each stop is a whole number of turns from caviar.
-    func phase(_ column: Int, at time: Double) -> Double {
-        let release = 7.0 / 60
-        let t = min(1, max(0, (time - release) / (Self.stops[column] - release)))
-        let up = 0.12, down = 0.34
-        let area = 1 - (up + down) * 0.5
-        let progress: Double
-        if t < up {
-            progress = t * t / (2 * up * area)
-        } else if t < 1 - down {
-            progress = (t - up * 0.5) / area
-        } else {
-            progress = 1 - (1 - t) * (1 - t) / (2 * down * area)
-        }
-        let initial = replay ? 0 : Self.initial[column]
-        return Double(initial) + Double(8 * (2 + column) - initial) * progress
-    }
-}
-
 struct JackpotView: View {
     let safeArea: EdgeInsets
     let close: () -> Void
@@ -45,12 +7,20 @@ struct JackpotView: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var spin: SlotSpin?
     @State private var landed = 0
+    @State private var delivered = false
     @State private var controlsVisible = false
+    @State private var nudge: Date?
 
-    private var busy: Bool { spin != nil && landed < 3 }
+    private var busy: Bool { spin != nil && !delivered }
+
+    private var light: SlotLight {
+        if landed == 3 { return .prize }
+        return spin == nil ? .idle : .playing
+    }
 
     private var status: String {
-        if landed == 3 { return "Джекпот! Три банки красной икры" }
+        if delivered { return "Три банки красной икры. На бутерброде одна икринка" }
+        if landed == 3 { return "Три банки красной икры" }
         if busy { return "Вращение. Остановилось барабанов: \(landed)" }
         return "Вишня, лимон, морковь"
     }
@@ -59,28 +29,34 @@ struct JackpotView: View {
         GeometryReader { geometry in
             let size = geometry.size
             let w = size.width
-            let center = CGPoint(x: w / 2, y: size.height * 0.48)
+            let center = CGPoint(x: w / 2, y: size.height * FridgeShade.focus)
             ZStack {
-                Image(uiImage: BundleArt.image("Fridge/focus.jpg"))
-                    .resizable()
-                    .interpolation(.high)
+                LightingPass(light: light, cabinet: false)
                     .frame(width: w, height: w * 2.5)
                     .position(center)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isImage)
                     .accessibilityIdentifier("slotMachine")
-                    .accessibilityLabel("Игровой автомат")
+                    .accessibilityLabel("Игровой автомат Икорск")
                     .accessibilityValue(status)
 
-                TimelineView(.animation(paused: spin == nil || reduced)) { clock in
-                    let time = spin?.elapsed(clock.date) ?? 0
+                TimelineView(.animation(paused: reduced || (spin == nil && nudge == nil))) { clock in
                     let motion = reduced ? nil : spin
+                    let time = motion?.elapsed(clock.date) ?? (delivered ? SlotSpin.finish : 0)
+                    let kick = motion?.recoil(time) ?? .zero
                     ZStack {
-                        SlotFace(spin: motion, time: time, won: landed == 3)
-                            .frame(width: w, height: w * 850 / 1200)
-                            .position(center)
+                        SlotFace(spin: motion, time: time, light: light, invitation: invitation(at: clock.date))
+                            .frame(width: w, height: w * 0.9)
+                            .position(x: center.x + kick.width * w / 1200, y: center.y + kick.height * w / 1200)
+                        if delivered || time >= SlotSpin.release {
+                            PrizeView(time: delivered ? SlotSpin.finish : time)
+                                .frame(width: w, height: w * 2.5)
+                                .position(center)
+                        }
                         FridgeShade()
                         if motion != nil && time >= SlotSpin.jackpot {
                             Confetti(time: time - SlotSpin.jackpot,
-                                     origin: CGPoint(x: w * 530 / 1200, y: center.y + w * 35 / 1200))
+                                     origin: CGPoint(x: w * 530 / 1200, y: center.y))
                         }
                     }
                 }
@@ -90,8 +66,8 @@ struct JackpotView: View {
                 Button(action: pull) {
                     Color.clear.contentShape(Rectangle())
                 }
-                .frame(width: w * 0.18, height: w * 0.48)
-                .position(x: w * 0.89, y: center.y)
+                .frame(width: w * 0.17, height: w * 0.48)
+                .position(x: w * 0.89, y: center.y - w * 0.09)
                 .accessibilityLabel("Рычаг автомата")
                 .accessibilityIdentifier("sideLever")
                 .disabled(busy)
@@ -112,7 +88,7 @@ struct JackpotView: View {
                 Button("Дёрнуть рычаг", action: pull)
                     .buttonStyle(LeverButtonStyle())
                     .disabled(busy)
-                    .position(x: w / 2, y: size.height - max(safeArea.bottom + 66, size.height * 0.17))
+                    .position(x: w / 2, y: size.height - max(safeArea.bottom + 54, size.height * 0.12))
                     .opacity(controlsVisible ? 1 : 0)
                     .accessibilityIdentifier("pullLever")
             }
@@ -127,27 +103,50 @@ struct JackpotView: View {
             if new == 3 { return .success }
             return new > 0 ? .impact(weight: .light) : nil
         }
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: delivered) { _, new in new && !reduced }
         .task(id: spin) {
-            guard let spin else { return }
             do {
-                for (column, stop) in SlotSpin.stops.enumerated() {
-                    let delay = spin.reduced ? 0.1 * Double(column + 1) : stop
-                    try await Task.sleep(for: .seconds(max(0, delay - spin.elapsed(.now))))
-                    try Task.checkCancellation()
-                    landed = column + 1
+                if let spin {
+                    try await play(spin)
+                } else if !reduced && !delivered {
+                    try await Task.sleep(for: .milliseconds(350))
+                    nudge = .now
+                    try await Task.sleep(for: .milliseconds(720))
+                    nudge = nil
                 }
-                AccessibilityNotification.Announcement(status).post()
-                if !spin.reduced {
-                    try await Task.sleep(for: .seconds(2.25))
-                }
-                if !Task.isCancelled { self.spin = nil }
-            } catch { /* Returning to the cart cancels pending stops. */ }
+            } catch { /* Closing or restarting cancels this round. */ }
         }
+    }
+
+    private func invitation(at date: Date) -> Double {
+        guard let nudge, !reduced else { return 0 }
+        let t = min(1, max(0, date.timeIntervalSince(nudge) / 0.72))
+        return pow(sin(.pi * t), 2)
+    }
+
+    private func play(_ round: SlotSpin) async throws {
+        func wait(until time: Double) async throws {
+            try await Task.sleep(for: .seconds(max(0, time - round.elapsed(.now))))
+            try Task.checkCancellation()
+        }
+        for (column, stop) in SlotSpin.stops.enumerated() {
+            try await wait(until: round.reduced ? 0.1 * Double(column + 1) : stop)
+            landed = column + 1
+        }
+        if !round.reduced { try await wait(until: SlotSpin.delivered) }
+        delivered = true
+        AccessibilityNotification.Announcement(status).post()
+        if !round.reduced { try await wait(until: SlotSpin.finish) }
+        spin = nil
     }
 
     private func pull() {
         guard !busy else { return }
-        spin = SlotSpin(start: .now, replay: landed == 3, reduced: reduced)
+        let now = Date.now
+        let angle = (4 * invitation(at: now)).rounded() * 4
+        spin = SlotSpin(start: now, replay: delivered, reduced: reduced, initialLever: angle / 92)
+        nudge = nil
+        delivered = false
         landed = 0
     }
 }
@@ -158,10 +157,10 @@ private struct LeverButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Fresh.type(16, weight: 650))
+            .font(Fresh.type(18, weight: 650))
             .foregroundStyle(.black)
             .padding(.horizontal, 24)
-            .frame(minWidth: 172, minHeight: 56)
+            .frame(minWidth: 212, minHeight: 62)
             .background(.white, in: Capsule())
             .contentShape(Capsule())
             .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
@@ -172,7 +171,7 @@ private struct LeverButtonStyle: ButtonStyle {
     }
 }
 
-#Preview("Икорный джекпот") {
+#Preview("Икорск") {
     JackpotView(safeArea: .init(top: 62, leading: 0, bottom: 34, trailing: 0), close: {})
         .preferredColorScheme(.dark)
         .ignoresSafeArea()
