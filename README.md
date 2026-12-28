@@ -4,6 +4,14 @@
 
 [Видео из симулятора](Preview/Cart.mp4) · [Корзина](Preview/Cart.png) · [Холодильник целиком](Preview/Fridge.png) · [Автомат](Preview/Open.png) · [Вращение](Preview/Spin.png) · [Выигрыш](Preview/Jackpot.png) · [Бутерброд](Preview/Prize.png) · [Модель Blender](Model/FreshFridge.blend)
 
+## Студийные материалы
+
+[![Икорск в ожидании, во время вращения и после выигрыша](Preview/Studio/States.png)](Preview/Studio/States.png)
+
+[Ролик 60 кадров/с](Preview/Studio/Ikorsk.mp4) · [Сравнение «Было и стало»](Preview/Studio/Ikorsk-Before-After.mp4) · [Ожидание](Preview/Studio/Idle.png) · [Вращение](Preview/Studio/Spin.png) · [Выигрыш](Preview/Studio/Win.png)
+
+Для этих кадров в Blender отдельно настроены свет, материалы и камера. В сравнительном ролике слева показан вид автомата в прототипе, справа — студийная версия. Приложение использует ресурсы из `OzonFresh/Fridge`. Папка `Preview` в сборку не входит.
+
 ## Запуск
 
 1. Откройте `OzonFresh.xcodeproj` в Xcode 27.2.
@@ -97,4 +105,22 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
 BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
 "$BLENDER" -b --factory-startup -t 5 --python-exit-code 1 --python Model/build_symbols.py -- --samples 32
 "$BLENDER" -b --factory-startup -t 5 --python-exit-code 1 --python Model/build_fridge.py -- --samples 40 --save
+```
+
+## Как обновить рендеры для Preview
+
+Из корня проекта выполните нужные команды. Первая создаёт общий вид холодильника после выигрыша в `Preview/Fridge.png`. Вторая создаёт три студийных кадра в `Preview/Studio`. Для пробных кадров уберите `--final`, и Blender сохранит их в `.work/proofs`.
+
+```sh
+BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
+"$BLENDER" -b --factory-startup --disable-autoexec Model/FreshFridge.blend --python-exit-code 1 --python Model/render_frames.py -- --metal --part portrait
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 --python Model/render_stills.py -- --metal --final
+```
+
+Для [студийного ролика](Preview/Studio/Ikorsk.mp4) сначала отрендерите слои, затем соберите их через Python из Blender 5.2 и FFmpeg. После изменений в сцене используйте `--force`, чтобы пересчитать слои в `.work/motion/passes`. При продолжении прерванного рендера уберите этот флаг.
+
+```sh
+BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 --python Model/render_transition.py -- --metal --force
+/Applications/Blender.app/Contents/Resources/5.2/python/bin/python3.13 Model/compose_transition.py
 ```

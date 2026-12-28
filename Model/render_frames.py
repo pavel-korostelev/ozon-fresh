@@ -1,7 +1,7 @@
 """Export the camera move, unprinted drums and lever poses from FreshFridge.blend."""
 import argparse
 import json
-from math import atan2, radians
+from math import atan2, cos, radians, sin
 from pathlib import Path
 import sys
 
@@ -13,14 +13,15 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'Model'))
 from jackpot import FOCUS_WIDTH
 from bpy_extras.object_utils import world_to_camera_view
+from mathutils import Vector
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--part', choices=['camera', 'focus', 'lever', 'prize', 'all'], default='all')
+parser.add_argument('--part', choices=['camera', 'focus', 'lever', 'prize', 'portrait', 'all'], default='all')
 parser.add_argument('--steps', type=int, nargs='+', default=range(45))
 parser.add_argument('--metal', action='store_true')
-parser.add_argument('--output', type=Path, default=root / 'OzonFresh/Fridge')
+parser.add_argument('--output', type=Path)
 args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
-output = args.output.resolve()
+output = args.output.resolve() if args.output else root / ('Preview' if args.part == 'portrait' else 'OzonFresh/Fridge')
 output.mkdir(exist_ok=True, parents=True)
 work = root / '.work/bake'
 work.mkdir(exist_ok=True, parents=True)
@@ -203,6 +204,32 @@ def warm_bulbs(png, top=0):
     return image
 
 
+def portrait():
+    """Render the whole fridge after the payout, outside the app's camera path."""
+    scene.frame_set(310)
+    camera = scene.camera
+    camera.animation_data_clear()
+    camera.data.animation_data_clear()
+    yaw, pitch = radians(13.5), radians(7.75)
+    target = Vector((.385, -.36, 1.029))
+    camera.location = target + 14 * Vector((-sin(yaw)*cos(pitch), -cos(yaw)*cos(pitch), sin(pitch)))
+    camera.rotation_euler = (target - camera.location).to_track_quat('-Z', 'Y').to_euler()
+    camera.data.lens = camera.data.sensor_width * 14 / 2.89
+    render.resolution_x = render.resolution_y = 1600
+    render.film_transparent = False
+    bpy.ops.mesh.primitive_plane_add(size=160, location=(0, 0, .01755))
+    floor = bpy.data.materials.new('Seamless • studio blue')
+    shader = floor.node_tree.nodes['Principled BSDF'].inputs
+    shader['Base Color'].default_value = (.013, .024, .039, 1)
+    shader['Roughness'].default_value = .69
+    shader['Specular IOR Level'].default_value = .18
+    bpy.context.object.data.materials.append(floor)
+    raw = work / 'portrait.png'
+    shoot(raw, 96)
+    image = warm_bulbs(raw)
+    assert image.write(str(output / 'Fridge.png')), image.geterror()
+
+
 def motion():
     # Transfer the actual Blender trajectory, including both bounces and the
     # slight change of apparent size as the bead travels away from the viewer.
@@ -233,7 +260,9 @@ def motion():
 
 if args.part in ('camera', 'all'):
     camera_move()
-if args.part != 'camera':
+if args.part == 'portrait':
+    portrait()
+elif args.part != 'camera':
     focus()
     if args.part in ('focus', 'all'):
         plates()
