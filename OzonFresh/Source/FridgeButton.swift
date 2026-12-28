@@ -133,6 +133,7 @@ struct FridgeGame: View {
             if session.artwork != nil {
                 JackpotView(session: session, active: playing, safeArea: safeArea, close: close)
                     .transition(.identity)
+                    .compositingGroup()
                     .opacity(playing ? 1 : 0)
                     .allowsHitTesting(playing)
                     .accessibilityHidden(!playing)
@@ -150,7 +151,7 @@ struct FridgeGame: View {
             withAnimation(reduceMotion ? nil : flight, completionCriteria: .removed) {
                 near = true
             } completion: {
-                playing = true
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.10)) { playing = true }
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: near)

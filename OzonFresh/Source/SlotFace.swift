@@ -125,38 +125,51 @@ struct SlotFace: View {
         }
     }
 
+    // Same focal plane, radius and angular spacing as the 8-symbol Blender drum.
+    // Approximate the print with narrow fixed bands so its edges curve too.
+    private static let arc = (-5...5).map { i in
+        // Just over one symbol above and below the axle reaches both lips.
+        let position = Double(i) * 1.04 / 5
+        let angle = position * .pi / 4
+        let scale = 1 / (1 + (1 - cos(angle)) * 0.253 / 2.64)
+        return (position: position, y: 540 + (1200 / 1.068) * 0.253 * sin(angle) * scale, scale: scale)
+    }
+
     private func drawDrum(_ context: GraphicsContext, column: Int, phase: Double,
                           speed: Double, icons: [Image]) {
-        let x = 298.0 + Double(column) * 232.5
-        let window = CGRect(x: x - 108, y: 355, width: 216, height: 370)
+        let x = 600 + (Double(column - 1) * 0.207 - 0.062) * 1200 / 1.068
+        let window = CGRect(x: x - 109, y: 340, width: 218, height: 400)
         var drum = context
-        drum.clip(to: Path(roundedRect: window, cornerRadius: 16))
+        drum.clip(to: Path(roundedRect: window, cornerRadius: 12))
         if speed > 0.015 { drum.addFilter(.blur(radius: min(6.5, speed * 32))) }
-        // Project the curved edges of the paper through the final Blender lens.
-        func edge(_ delta: Double) -> Double {
-            let angle = delta * .pi / 4
-            let perspective = 1 + (1 - cos(angle)) * 0.253 / 2.64
-            return 540 + 284 * sin(angle) / perspective
+
+        drum.drawLayer { paper in
+            for (a, b) in zip(Self.arc, Self.arc.dropFirst()) {
+                let height = b.y - a.y
+                let tileHeight = height / (b.position - a.position)
+                let width = 0.206 * 1200 / 1.068 * (a.scale + b.scale) / 2
+                var band = paper
+                band.clip(to: Path(CGRect(x: window.minX, y: a.y, width: window.width, height: height)),
+                          style: FillStyle(antialiased: false))
+                band.translateBy(x: 600 + (x - 600) * a.scale, y: a.y)
+                band.concatenate(CGAffineTransform(a: 1, b: 0, c: (x - 600) * (b.scale - a.scale) / height,
+                                                   d: 1, tx: 0, ty: 0))
+                let start = Int(floor(phase - b.position + 0.5))
+                let end = Int(ceil(phase - a.position - 0.5))
+                for index in start...end {
+                    let y = (phase - Double(index) - 0.5 - a.position) * tileHeight
+                    let rect = CGRect(x: -width / 2, y: y, width: width, height: tileHeight + 0.5)
+                    band.draw(icons[(8 - index % 8) % 8], in: rect)
+                }
+            }
+            // Let the reflections in the red bezel cover the print at the edges.
+            paper.blendMode = .destinationIn
+            let lip = Gradient(stops: [
+                .init(color: .clear, location: 0), .init(color: .white, location: 0.04),
+                .init(color: .white, location: 0.96), .init(color: .clear, location: 1)
+            ])
+            paper.fill(Path(window), with: .linearGradient(lip, startPoint: CGPoint(x: x, y: window.minY),
+                                                         endPoint: CGPoint(x: x, y: window.maxY)))
         }
-        let middle = Int(phase.rounded())
-        for index in (middle - 1)...(middle + 1) {
-            let delta = phase - Double(index)
-            let top = edge(delta - 0.5)
-            let bottom = edge(delta + 0.5)
-            guard bottom >= window.minY && top <= window.maxY else { continue }
-            // Leave a glimpse of the adjacent symbols even at rest. The strip
-            // wraps from bottom to top in Blender.
-            let rect = CGRect(x: x - 116, y: top, width: 232, height: bottom - top + 0.5)
-            drum.draw(icons[(8 - index % 8) % 8], in: rect)
-        }
-        let shadow = Gradient(stops: [
-            .init(color: .black.opacity(0.29), location: 0),
-            .init(color: .clear, location: 0.20),
-            .init(color: .clear, location: 0.80),
-            .init(color: .black.opacity(0.26), location: 1)
-        ])
-        context.fill(Path(roundedRect: window, cornerRadius: 16),
-                     with: .linearGradient(shadow, startPoint: CGPoint(x: x, y: window.minY),
-                                           endPoint: CGPoint(x: x, y: window.maxY)))
     }
 }
